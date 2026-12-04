@@ -1,0 +1,7 @@
+# MineShield Stage 2 Python Dependencies (Verified on Python 3.11.9)
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+paho-mqtt==2.2.0
+cryptography==51.0.0
+httpx==0.29.0
+websockets==17.4

@@ -1,0 +1,46 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python bytecode & test caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Native C/C++ build artifacts (rebuilt locally by Stage 1/2 scripts)
+firmware/tests/build/
+*.dll
+*.so
+*.dylib
+*.o
+*.obj
+*.exe
+*.elf
+*.bin
+*.hex
+
+# Runtime SQLite WAL databases & temporary logs
+gateway-59/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+
+# Private keys, TLS certificates, and local secrets
+gateway-59/keys/
+gateway-59/certs/
+*.pem
+*.key
+*.crt
+.env
+.env.*
+
+# IDE / OS artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

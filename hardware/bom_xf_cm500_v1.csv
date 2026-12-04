@@ -1,0 +1,18 @@
+Item,Category,Designator,MPN,Manufacturer,Description,Package,Alt_Domestic_MPN,Qty,Proto_Unit_RMB,Mass_100_Unit_RMB,Compliance_Notes
+1,MCU,U1,STM32L431RCT6,STMicroelectronics,"MCU 32-bit Cortex-M4F 80MHz 256KB Flash Stop2 1.4uA -40~85C",LQFP-64,HC32L196PCTA / GD32L233RCT6,1,16.50,11.80,Industrial Grade
+2,MEMS_Wakeup,U2,LIS2DW12TR,STMicroelectronics,"3-Axis Ultra-low-power Accelerometer 0.38uA Wake-on-Motion",LGA-12,SC7A20HTR,1,5.20,3.60,Hardware Interrupt Gatekeeper
+3,MEMS_Precision,U3,ADXL355BEZ,Analog Devices,"3-Axis Low Noise MEMS Accel 22.5ug/rtHz +-2g/4g/8g 20-bit SPI",LCC-14,SCL3300-D01 + Industrial MEMS,1,145.00,108.00,"Meets DZ/T 0460 Table B.6 & B.7 (1mg & 0.05deg)"
+4,MultiTurn_Encoder,ENC1,GPM38-Wiegand-16384,Custom/OEM,"Multi-turn Wiegand Self-powered Absolute Magnetic Encoder <=0.08%FS",Module-38mm,MT6835GT-STD + Wiegand Counter,1,210.00,145.00,"Meets DZ/T 0460 Table B.5 (+-0.1% FS, 0uA turn memory)"
+5,FRAM,U4,FM24CL64B-GTR,Infineon,"64Kbit Ferroelectric Non-Volatile RAM I2C 3.3V",SOIC-8,PB85RS64 / MB85RC64V,1,7.50,4.80,Instant zero-delay state & turn lock
+6,RF_LoRa,MOD1,LSD4RF-2R717N40(or SRRC-E22-470),Lierda/Ebyte,"SX1268 470-510MHz <=17dBm(50mW) Module WITH Official Chinese SRRC CMIIT ID",SMD,Verified SRRC 470MHz Module,1,35.00,24.00,"Mandatory Chinese CMIIT ID, <=17dBm (50mW e.r.p.), <=1s Tx"
+7,Solar_MPPT_40VBuck,U5;U11,BQ24650RVAR + SGM61410(40V_Iq10uA),TI / SGMicro,"5-28V MPPT (<15uA night leak, NTC 0C cutoff) + 40V-tolerant Iq=10uA Sync Buck",VQFN+SOT,CN3791 + LMR36506,1套,32.00,18.00,"Safe for 14.6V LFP, 16.8V LTO & 24V industrial DC"
+8,UltraLowIq_LDO,U6,TPS7A0233PDBVR,Texas Instruments,"200mA Nanopower LDO 3.3V Iq=25nA",SOT-23-5,SGM2040-3.3YN5G/TR,1,3.50,1.60,25nA quiescent current
+9,Load_Switch,U7;U8,TPS22919DCKR,Texas Instruments,"5.5V 1.5A Load Switch Shutdown Leakage <100nA",SC-70-6,SGM2576,2,1.80,1.10,Power gating for ADXL355 & LoRa
+10,RS485_XCVR,U9,TP8485E-SR,3PEAK,"3.3V RS485 Transceiver +-15kV ESD Half-Duplex",SOIC-8,SP3485EN-L/TR,1,2.50,1.20,For factory calibration & wired debug
+11,TCXO_RTC,U10,RX8025T-UB,Epson,"I2C High-Stability TCXO RTC +-3.8ppm -40~85C",SOIC-14,SD3078,1,6.50,4.20,"Ensures +-200ms multi-node blast sync"
+12,Surge_TVS_Passives,TVS/R/C,SM712+SMBJ15CA+Passives,Bourns/Yageo,"GDT + RS485 Asymmetric TVS + Power Surge + X7R Caps + 1% Resistors",SMD,Prisemi / FH,1,12.50,6.50,IEC 61000-4-5 Level 4 Lightning Protection
+13,Wire_Draw_Mech,MECH1,XF-WD2000-5000-MAG,Custom CNC,"2m/5m 316L Wire Constant-Force Drum + Dual-Lip Seal + Magnetic Coupling",Assembly,Dongguan/Chengdu CNC,1,260.00,175.00,Magnetic through-wall coupling (zero dynamic seal leak)
+14,Micro_Switches,SW1;SW2,D2HW-A201D,Omron,"IP67 Sealed Subminiature Micro Switch (Wire Break + Tamper)",Sealed-Pin,Kailh IP67 Switch,2,8.50,5.50,"Meets DZ/T 0450 Sec 6.5 anti-tamper & wire-snap interrupt"
+15,Enclosure_Vent_BLE,ENC_BOX,IP67_AL304 + M12_8P + M12_ePTFE_Vent + CH9141K_Reed,Linko/WCH,"IP67 Enclosure + M12 ePTFE Breather Valve + M12-8P Conn + Magnet-Wake BLE Debug + 490MHz Ant",Assembly,Domestic Industrial,1套,215.00,142.00,Anti-condensation ePTFE vent & lid-closed BLE zeroing
+16,Battery_Solar_Kit,BAT_PV,LFP-12V6Ah-LT-15WPV,EVE/GreatPower,"Low-Temp LiFePO4 Pack (-30C BMS) + 15W Tempered PV + 55deg Snow Bracket",Kit,Domestic Tier-1 Cell,1,320.00,235.00,">95 days zero-sunlight autonomy"
+17,PCB_PCBA,PCB1,XF-CM500-MAIN-V1.1,JLCPCB,"4-Layer FR4 TG150 ENIG + Stencil/SMT Setup Amortized + Conformal Coating",4L-PCB,JLCPCB,1,260.00,38.00,Realistic 10-unit JLCPCB engineering/SMT amortization
