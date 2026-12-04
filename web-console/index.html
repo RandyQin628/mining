@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark" id="meta-color-scheme">
+  <title>险峰-矿盾 MineShield · 采动边坡智能监测预警与双规联网工作台</title>
+  <script>
+    (function () {
+      try {
+        var savedScheme = localStorage.getItem('mineshield-scheme') || 'light';
+        var meta = document.getElementById('meta-color-scheme');
+        if (meta && (savedScheme === 'light' || savedScheme === 'dark')) {
+          meta.content = savedScheme;
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- Global Non-Blocking Action Toast -->
+  <div id="global-toast" class="global-toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Compact Single-Row Urgent Red Siren Strip -->
+  <div id="siren-banner" class="siren-banner" hidden>
+    <div class="siren-banner-inner">
+      <div class="siren-banner-msg">
+        <span class="siren-pulse-dot" aria-hidden="true"></span>
+        <strong id="siren-banner-text">I级红色险情警报：网关本地 120dB 声光号角已触发！</strong>
+      </div>
+      <div class="siren-banner-actions">
+        <button type="button" id="btn-jump-alerts" class="btn-siren-light">复核签发《险情快报》</button>
+        <button type="button" id="btn-ack-siren" class="btn-siren-outline">值班确认消音</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Single-Row Sleek Style C Dark Slate Command Header (#0F172A) -->
+  <header class="top-header">
+    <div class="brand-block">
+      <div class="brand-emblem" aria-hidden="true">XF</div>
+      <div class="brand-text-wrap">
+        <h1 class="brand-title">险峰-矿盾 <span class="brand-sub">MineShield V2.0</span></h1>
+        <p class="brand-meta" id="header-mine-name">盘州恒普煤矿后山示范区 · CGCS2000</p>
+      </div>
+    </div>
+
+    <nav class="main-nav" aria-label="主功能导航">
+      <button type="button" class="nav-tab active" data-route="overview">
+        <span class="nav-num">01</span> 全景沙盘
+      </button>
+      <button type="button" class="nav-tab" data-route="analysis">
+        <span class="nav-num">02</span> 切线角分析舱
+      </button>
+      <button type="button" class="nav-tab" data-route="alerts">
+        <span class="nav-num">03</span> 预警与快报
+        <span id="nav-alert-badge" class="nav-badge" hidden>0</span>
+      </button>
+      <button type="button" class="nav-tab" data-route="devices">
+        <span class="nav-num">04</span> 设备与59号文
+      </button>
+    </nav>
+
+    <div class="header-controls">
+      <div class="shield-pill" title="C99网关多点P/S波到时差协同否决与BLAST_STEP永久台阶剥离">
+        <span class="shield-dot"></span>
+        <span>爆破拦截 <strong id="hdr-blast-count">1</strong> 次</span>
+      </div>
+
+      <div class="segmented-switch" role="group" aria-label="法务角色视角切换">
+        <button type="button" id="role-btn-mine" class="seg-btn active" data-role="mine" title="物理剥离1/v收敛指标，严禁展示失稳倒计时">
+          矿方调度视图
+        </button>
+        <button type="button" id="role-btn-expert" class="seg-btn" data-role="expert" title="内部地质工程师复核态（含1/v收敛斜率与微震群诊断）">
+          内部专家视图
+        </button>
+      </div>
+
+      <button type="button" id="btn-theme-toggle" class="icon-btn" title="切换风格C深浅混合指挥态 / 夜间全暗大屏态">
+        <span id="theme-label">深浅混合态</span>
+      </button>
+
+      <button type="button" id="btn-sandbox-toggle" class="sandbox-trigger-btn is-open" aria-expanded="true">
+        <span id="sandbox-toggle-text">演练沙盒 ▸</span>
+        <span id="ws-live-dot" class="ws-dot online" title="WebSocket 实时总线在线"></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Workspace Body: Container-Queried Main Stage + Collapsible Sandbox Drawer -->
+  <div class="workspace-shell" id="workspace-shell">
+    <main class="main-stage" id="main-stage">
+
+      <!-- ==================== PAGE 1: /overview ==================== -->
+      <section id="view-overview" class="page-view active" aria-labelledby="h2-overview">
+        <div class="overview-grid">
+          <!-- Left Column: High-Contrast CGCS2000 Map + Balanced Blast/Downlink Log Underneath -->
+          <div class="overview-left-col">
+            <div class="map-panel-card">
+              <div class="map-toolbar">
+                <div>
+                  <h2 id="h2-overview" class="map-title">CGCS2000 采动边坡等高线与采空沉陷矢量沙盘</h2>
+                  <span class="provenance-tag" id="overview-provenance">基于 2024·06·24 现场实测关键节点重构演示序列</span>
+                </div>
+                <div class="map-actions">
+                  <label class="inline-toggle" title="内网默认纯离线矢量等高线；有外网时可叠加CGCS2000影像网格">
+                    <input type="checkbox" id="chk-sat-grid">
+                    <span>影像底纹</span>
+                  </label>
+                  <button type="button" id="btn-map-reset" class="btn-xs-dark">复位视角</button>
+                </div>
+              </div>
+
+              <div class="map-canvas-wrap" id="map-canvas-wrap">
+                <canvas id="cgcs-map-canvas"></canvas>
+                <div id="map-tooltip" class="map-tooltip" hidden></div>
+              </div>
+              <div class="map-legend">
+                <span><i class="lg-dot lg-normal"></i>正常</span>
+                <span><i class="lg-dot lg-blue"></i>IV级蓝</span>
+                <span><i class="lg-dot lg-yellow"></i>III级黄</span>
+                <span><i class="lg-dot lg-orange"></i>II级橙</span>
+                <span><i class="lg-dot lg-red"></i>I级红(撤人)</span>
+                <span class="lg-sep">|</span>
+                <span class="lg-line-goaf">采空沉陷区</span>
+                <span class="lg-line-plaza">坡脚工业广场红线</span>
+              </div>
+            </div>
+
+            <!-- Placed under map so Left & Right columns balance cleanly above the fold! -->
+            <div class="surface-card">
+              <div class="card-head">
+                <h3>网关多点爆破协同拦截与 DZ/T 0450 自动变频日志</h3>
+                <span class="badge-muted">实时协议审计</span>
+              </div>
+              <ul id="ov-event-feed" class="compact-feed"></ul>
+            </div>
+          </div>
+
+          <!-- Right Column: 3 KPI Tiles + 6-Station Live Roster -->
+          <div class="overview-side-stack">
+            <div class="kpi-mini-grid">
+              <div class="surface-card kpi-box">
+                <span class="kpi-label">全矿最高预警</span>
+                <strong class="kpi-val" id="ov-highest-level">正常</strong>
+                <span class="kpi-sub" id="ov-highest-sub">DZ/T 0450 码: 4</span>
+              </div>
+              <div class="surface-card kpi-box">
+                <span class="kpi-label">爆破震松剥离</span>
+                <strong class="kpi-val text-teal" id="ov-blast-count">1 次</strong>
+                <span class="kpi-sub">P/S波 ≤250ms 否决</span>
+              </div>
+              <div class="surface-card kpi-box">
+                <span class="kpi-label">应用层 ACK 率</span>
+                <strong class="kpi-val" id="ov-ack-stat">100%</strong>
+                <span class="kpi-sub" id="ov-spool-sub">Flash待发: 0帧</span>
+              </div>
+            </div>
+
+            <div class="surface-card flex-grow-card">
+              <div class="card-head">
+                <h3>实时监测测点矩阵（点击钻取切线角曲线）</h3>
+                <span class="badge-muted" id="ov-role-indicator">矿方安全视图</span>
+              </div>
+              <div id="ov-station-list" class="station-card-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 2: /analysis ==================== -->
+      <section id="view-analysis" class="page-view" aria-labelledby="h2-analysis" hidden>
+        <div class="surface-card analysis-top-bar">
+          <div class="analysis-title-group">
+            <h2 id="h2-analysis">多源异构变形与 SKLGP 改进切线角同步分析舱</h2>
+            <p class="sub-note" id="an-provenance">数据说明：基于 2024·06·24 现场实测关键节点重构演示序列</p>
+          </div>
+          <div class="analysis-controls">
+            <label for="an-station-select" class="field-label">监测点：</label>
+            <select id="an-station-select" class="select-std"></select>
+            <button type="button" id="btn-refresh-chart" class="btn-secondary">刷新序列</button>
+          </div>
+        </div>
+
+        <div class="kpi-strip-5" id="an-kpi-strip">
+          <div class="surface-card metric-tile">
+            <span class="kpi-label">滤波累积变形</span>
+            <strong class="kpi-val" id="an-val-disp">-- mm</strong>
+            <span class="kpi-sub" id="an-sub-step">已剥离台阶 0.00 mm</span>
+          </div>
+          <div class="surface-card metric-tile">
+            <span class="kpi-label">平滑变形速率 v(t)</span>
+            <strong class="kpi-val" id="an-val-vel">-- mm/d</strong>
+            <span class="kpi-sub" id="an-sub-vconst">基准 v_eff: 1.00 mm/d</span>
+          </div>
+          <div class="surface-card metric-tile">
+            <span class="kpi-label">改进切线角 T(t)</span>
+            <strong class="kpi-val" id="an-val-tdeg">-- °</strong>
+            <span class="kpi-sub" id="an-sub-gate">门槛 10.0 mm 已满足</span>
+          </div>
+          <div class="surface-card metric-tile">
+            <span class="kpi-label">前期有效雨量 Re</span>
+            <strong class="kpi-val" id="an-val-rain">-- mm</strong>
+            <span class="kpi-sub" id="an-sub-ms">雨强 0.0 | 微破裂 0次</span>
+          </div>
+          <div class="surface-card metric-tile">
+            <span class="kpi-label">综合判定与档位</span>
+            <div id="an-val-level">--</div>
+            <span class="kpi-sub" id="an-sub-tier">采样周期: 1800s/次</span>
+          </div>
+        </div>
+
+        <div class="surface-card chart-stage-card">
+          <div class="chart-crosshair-bar" id="chart-hover-readout">
+            移动鼠标至下方四轨同步图可联动读取任意时刻【位移 / 速率 / 切线角 T / 雨强与微破裂 / 爆破拦截灰带】精确数值
+          </div>
+          <div class="chart-canvas-container" id="chart-canvas-container">
+            <canvas id="sync-4track-canvas"></canvas>
+          </div>
+        </div>
+
+        <!-- STRICT LEGAL FIREWALL: Visible ONLY when role === 'expert' -->
+        <div id="expert-only-1v-panel" class="surface-card expert-diag-card" hidden>
+          <div class="card-head">
+            <h3>【内部专家复核专享】Fukuzono 逆速率 (1/v) 收敛趋势与硬岩微震比诊断（已对矿方视图与快报物理隔离）</h3>
+            <span class="badge-expert">严禁外发失稳倒计时</span>
+          </div>
+          <div id="expert-1v-content" class="expert-diag-body"></div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 3: /alerts ==================== -->
+      <section id="view-alerts" class="page-view" aria-labelledby="h2-alerts" hidden>
+        <div class="alerts-top-split">
+          <div class="surface-card minw-0">
+            <div class="card-head">
+              <h2 id="h2-alerts">双机理四级预警判据矩阵（GB/T 38509 + DZ/T 0450）</h2>
+              <span class="badge-muted">防除零 + 10mm门槛锁定</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table compact-table">
+                <thead>
+                  <tr>
+                    <th>预警等级</th>
+                    <th>C1 采动土岩模型（切线角+雨量）</th>
+                    <th>C2 喀斯特硬岩模型（微破裂+微张开）</th>
+                    <th>自动变频与联动响应</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><span class="lvl-pill lvl-BLUE">IV级 蓝色</span></td>
+                    <td>T ≥ 45°（等速蠕变阶段）</td>
+                    <td>背景微震平稳，张开 ≥ 2.0 mm/d</td>
+                    <td>600s/次 · 唤醒GNSS伴飞</td>
+                  </tr>
+                  <tr>
+                    <td><span class="lvl-pill lvl-YELLOW">III级 黄色</span></td>
+                    <td>T ≥ 70°（暴雨 Re≥50mm 前移至 65°）</td>
+                    <td>天然微破裂群 ≥ 5× 背景基线</td>
+                    <td>300s/次 · 推送地测科巡查</td>
+                  </tr>
+                  <tr>
+                    <td><span class="lvl-pill lvl-ORANGE">II级 橙色</span></td>
+                    <td>T ≥ 80°（暴雨 75°）且净位移 ≥ 10mm</td>
+                    <td>微破裂 ≥ 5× 且张开 ≥ 1.5mm (≥2窗)</td>
+                    <td>60s/次 · 外呼 + 专家复核</td>
+                  </tr>
+                  <tr>
+                    <td><span class="lvl-pill lvl-RED">I级 红色</span></td>
+                    <td>T ≥ 85° 且 a&gt;0（或 ≥ 500 mm/d）</td>
+                    <td>微破裂 ≥ 10× 锁固段脆性剪断前兆</td>
+                    <td>10s/次 · 本地120dB号角撤人</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="surface-card minw-0">
+            <div class="card-head">
+              <h3>每日固定放炮时间窗白名单（同步 C99 网关）</h3>
+              <button type="button" id="btn-save-blast-sched" class="btn-primary-sm">保存并下发网关</button>
+            </div>
+            <p class="helper-text">窗口内多点同步强振优先标记为生产放炮，自动扣除震松残余台阶并抑制声光误报。</p>
+            <div id="blast-schedule-editor" class="sched-list"></div>
+          </div>
+        </div>
+
+        <div class="surface-card mt-14">
+          <div class="card-head">
+            <h3>橙/红险情工单与“5–10 分钟专家复核签发《险情快报》”台账（按严重度与峰值速率置顶）</h3>
+            <span class="badge-muted">法务留痕审计</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>快报编号</th>
+                  <th>触发测点与预警机理</th>
+                  <th>等级</th>
+                  <th>峰值位移 / 速率 / 切线角</th>
+                  <th>联动执行回执</th>
+                  <th>复核状态与SLA</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="alerts-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 4: /devices ==================== -->
+      <section id="view-devices" class="page-view" aria-labelledby="h2-devices" hidden>
+        <div class="devices-top-split">
+          <div class="surface-card minw-0">
+            <div class="card-head">
+              <h2 id="h2-devices">MQTT 总线与云端应用层 ACK 双阶段确认监控</h2>
+              <span id="mqtt-conn-badge" class="badge-muted">检测中</span>
+            </div>
+            <div class="mqtt-switch-row">
+              <div class="minw-0">
+                <div class="kv-line"><span>激活配置：</span><strong id="dev-mqtt-profile">--</strong></div>
+                <div class="kv-line"><span>Broker：</span><code id="dev-mqtt-host">--</code></div>
+                <div class="kv-line"><span>Topic：</span><code id="dev-mqtt-topics">--</code></div>
+                <div class="kv-line"><span>链路状态：</span><span id="dev-mqtt-note">--</span></div>
+              </div>
+              <div class="mqtt-btn-col">
+                <button type="button" class="btn-secondary" id="btn-mqtt-public">切开发默认 (emqx.io)</button>
+                <button type="button" class="btn-primary-sm" id="btn-mqtt-private">切矿方私有加密 Broker (TLS)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="surface-card minw-0">
+            <div class="card-head">
+              <h3>《矿安综〔2023〕59号》与《DZ/T 0450》加密压缩审计</h3>
+            </div>
+            <div class="kpi-mini-grid">
+              <div class="kpi-box-flat">
+                <span class="kpi-label">数字信封套件</span>
+                <strong>Gzip + AES-GCM + RSA-2048</strong>
+                <span class="kpi-sub">兼容省厅公钥无缝替换</span>
+              </div>
+              <div class="kpi-box-flat">
+                <span class="kpi-label">单帧 Gzip 缩减率</span>
+                <strong class="text-teal" id="dev-avg-saving">-- %</strong>
+                <span class="kpi-sub">批量聚合包可达 60%+</span>
+              </div>
+              <div class="kpi-box-flat">
+                <span class="kpi-label">防时钟倒挂校验</span>
+                <strong class="text-teal">100% 合规</strong>
+                <span class="kpi-sub">collect ≤ upload</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="surface-card mt-14">
+          <div class="card-head">
+            <h3>前端感知节点工况、无光续航与自动变频档位矩阵</h3>
+            <span class="badge-muted">全列自适应零截断</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table compact-device-table">
+              <thead>
+                <tr>
+                  <th>测点与位置</th>
+                  <th>矿安59号标准编码 / 监测类型</th>
+                  <th>供电与无光续航预估</th>
+                  <th>当前变频档位</th>
+                  <th>LoRa信号</th>
+                  <th>应用层ACK送达</th>
+                  <th>最新采集时刻</th>
+                </tr>
+              </thead>
+              <tbody id="devices-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="surface-card mt-14">
+          <div class="card-head">
+            <h3>《矿安综〔2023〕59号》实时密文流水与私钥解密验签自检台</h3>
+            <button type="button" id="btn-verify-unseal" class="btn-primary-sm">执行 RSA-2048 解密 + Gzip解压 + SHA256验签</button>
+          </div>
+          <div id="ka59-verify-banner" class="verify-pass-banner" hidden></div>
+          <div class="ka59-inspector-grid">
+            <div class="ka59-pkt-list" id="ka59-pkt-list"></div>
+            <div class="ka59-code-pane minw-0">
+              <pre id="ka59-json-viewer" class="code-block">点击左侧任意上报流水检视 Gzip 压缩比与 RSA-2048 数字信封密文...</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Collapsible Right-Side 4-Scenario Live Injection Sandbox Drawer -->
+    <aside id="sandbox-drawer" class="sandbox-drawer" aria-label="演练沙盒与硬件网关链路抽屉">
+      <div class="drawer-head">
+        <div class="drawer-title-row">
+          <h2>实时演练沙盒</h2>
+          <span id="sandbox-run-badge" class="badge-idle">待命</span>
+        </div>
+        <button type="button" id="btn-sandbox-reset" class="btn-reset-inline" title="清空演练告警并恢复平稳蠕变基线">↺ 重置基线</button>
+      </div>
+      <p class="drawer-desc">
+        直驱原生 <code>xf_gw08_stage1.dll</code> (C99) 与云端双机理引擎推流；硬件到货通电后自动同屏混流。
+      </p>
+
+      <div class="scenario-btn-stack">
+        <button type="button" class="scenario-card-btn" data-scenario="sync_blast_step">
+          <div class="sc-head">
+            <span class="sc-tag tag-green">剧本 01 · 抗误报护城河</span>
+            <span class="sc-play" data-sc-state>▶ 注入</span>
+          </div>
+          <strong>4节点 138ms 同步放炮 + 1.50mm 台阶剥离</strong>
+          <p>网关协同否决爆破强振，自动扣除震松残余台阶（216→0.0mm/d），保持 0 误报。</p>
+        </button>
+
+        <button type="button" class="scenario-card-btn" data-scenario="panjiang_987">
+          <div class="sc-head">
+            <span class="sc-tag tag-red">剧本 02 · 盘江恒普实测重构</span>
+            <span class="sc-play" data-sc-state>▶ 注入</span>
+          </div>
+          <strong>暴雨耦合 L1LF04 飙升至 987.00 mm/d 红警</strong>
+          <p>复现 Re&gt;50mm 阈值前移 5°、GNSS 野值剔除、987.00mm/d 红警与 10s 极速变频。</p>
+        </button>
+
+        <button type="button" class="scenario-card-btn" data-scenario="offline_wiresnap">
+          <div class="sc-head">
+            <span class="sc-tag tag-amber">剧本 03 · 断网逃生与ACK追回</span>
+            <span class="sc-play" data-sc-state>▶ 注入</span>
+          </div>
+          <strong>4G断网：外力断线静默 vs 临滑崩断120dB号角</strong>
+          <p>基岩 0.00° 零倾角下区分动物挂断与滑坡崩断，恢复联网后按 cloud_ack 零丢包补传。</p>
+        </button>
+
+        <button type="button" class="scenario-card-btn" data-scenario="karst_swarm">
+          <div class="sc-head">
+            <span class="sc-tag tag-purple">剧本 04 · 喀斯特硬岩帽檐</span>
+            <span class="sc-play" data-sc-state>▶ 注入</span>
+          </div>
+          <strong>3.9 mm/d 微张开 + 16× 微破裂群跨级红警</strong>
+          <p>针对灰岩陡崖崩塌前无宏观大变形痛点，靠锁固段天然微破裂群突增提前预警。</p>
+        </button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Native HTML <dialog> for 5-10 Min Expert Verification & A4 Red-Header《险情快报》 -->
+  <dialog id="bulletin-dialog" class="bulletin-modal" aria-labelledby="dlg-title">
+    <div class="modal-shell">
+      <div class="modal-header no-print">
+        <div>
+          <h2 id="dlg-title">5–10 分钟地质专家人工复核与标准 A4 红头《险情快报》签发台</h2>
+          <p class="sub-note">法务合规红线：严禁出现“预计剩余X小时滑塌”字样，明确切分监测技术研判建议与矿方行政撤人指挥权责。</p>
+        </div>
+        <form method="dialog">
+          <button type="submit" class="btn-close-dlg" aria-label="关闭窗口">✕</button>
+        </form>
+      </div>
+
+      <div class="modal-split-body">
+        <!-- Left: Expert Verification Form (Single clean scroll, auto-height textareas) -->
+        <form id="bulletin-verify-form" class="verify-form-pane no-print">
+          <div id="dlg-signed-banner" class="verify-pass-banner" hidden></div>
+          <input type="hidden" id="bf-bulletin-id">
+          <div class="form-field">
+            <label for="bf-expert-name">值守复核地质工程师署名</label>
+            <input type="text" id="bf-expert-name" required value="张工（注册岩土/高级地质工程师）">
+          </div>
+          <div class="form-field">
+            <label for="bf-decision">复核定性结论</label>
+            <select id="bf-decision">
+              <option value="ISSUED">确认真实险情 — 立即签发《险情快报》</option>
+              <option value="DOWNGRADED_WATCH">干扰/表层掉块 — 降级加密跟踪观察</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="bf-opinion">专业工程地质综合研判意见（客观实测数据支撑）</label>
+            <textarea id="bf-opinion" rows="5" required></textarea>
+          </div>
+          <div class="form-field">
+            <label for="bf-directive">应急处置建议（供矿方调度指挥中心决策执行）</label>
+            <textarea id="bf-directive" rows="5" required></textarea>
+          </div>
+          <div class="form-btn-row">
+            <button type="submit" id="btn-submit-bulletin" class="btn-danger-solid">正式签章签发《险情快报》入库</button>
+            <button type="button" id="btn-print-a4" class="btn-secondary">打印 / 导出 A4 红头公文 PDF</button>
+          </div>
+        </form>
+
+        <!-- Right (and sole Print Target): Standard A4 Official Red-Header《险情快报》 -->
+        <div class="a4-preview-wrapper" id="a4-preview-wrapper">
+          <article id="a4-redheader-sheet" class="a4-official-sheet">
+            <div class="redheader-top">
+              <div class="redheader-org">险峰矿盾采动边坡监测预警中心文件</div>
+              <div class="redheader-meta-row">
+                <span id="a4-doc-no">XFKD-2026-RED-001</span>
+                <span>签发等级：<strong id="a4-urgency">特急 · I级红色预警</strong></span>
+              </div>
+              <hr class="redheader-double-line">
+            </div>
+
+            <h3 class="a4-main-title">矿山采动边坡地质灾害险情快报</h3>
+
+            <table class="a4-table">
+              <tbody>
+                <tr>
+                  <th>矿山名称</th>
+                  <td colspan="3" id="a4-mine-name">盘州恒普煤矿工业广场后山采动边坡示范区</td>
+                </tr>
+                <tr>
+                  <th>统一社会信用代码</th>
+                  <td id="a4-credit-code">91520281MA6DJ88X9K</td>
+                  <th>坐标系基准</th>
+                  <td>CGCS2000 国家大地坐标系</td>
+                </tr>
+                <tr>
+                  <th>触发告警测点</th>
+                  <td id="a4-point-name">--</td>
+                  <th>首次触发时间</th>
+                  <td id="a4-trigger-time">--</td>
+                </tr>
+                <tr>
+                  <th>预警模型机理</th>
+                  <td id="a4-mech">--</td>
+                  <th>当前预警级别</th>
+                  <td><strong id="a4-level-text" class="a4-red-text">--</strong></td>
+                </tr>
+                <tr>
+                  <th>实测峰值累积变形</th>
+                  <td id="a4-peak-disp">-- mm</td>
+                  <th>实测峰值变形速率</th>
+                  <td id="a4-peak-vel">-- mm/d</td>
+                </tr>
+                <tr>
+                  <th>SKLGP 改进切线角</th>
+                  <td id="a4-tdeg">-- °</td>
+                  <th>前期有效雨量 / 微震比</th>
+                  <td id="a4-env-factor">--</td>
+                </tr>
+                <tr>
+                  <th>自动联动执行回执</th>
+                  <td colspan="3" id="a4-auto-receipt">--</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="a4-section">
+              <h4>一、监测中心工程地质复核研判意见</h4>
+              <p id="a4-opinion-body">--</p>
+            </div>
+
+            <div class="a4-section">
+              <h4>二、应急避险与工程处置建议</h4>
+              <p id="a4-directive-body">--</p>
+            </div>
+
+            <div class="a4-disclaimer">
+              <strong>权责边界与合规声明：</strong>本快报依据《GB/T 38509—2020 滑坡崩塌泥石流灾害精细化调查规范》《DZ/T 0450—2023》及《矿安综〔2023〕59号》客观实测变形速率与切线角阈值生成，不作确定性失稳时间点预测。现场停产撤人、警戒封控与解除警戒之行政指挥决定权归属矿山企业安全生产调度指挥机构。
+            </div>
+
+            <div class="a4-sign-footer">
+              <div>复核地质工程师：<strong id="a4-signer">待签发</strong></div>
+              <div>人工复核响应耗时：<span id="a4-sla">--</span></div>
+              <div class="a4-stamp-anchor">
+                签发时刻：<span id="a4-verify-time">待签发</span>
+                <span id="a4-red-stamp" class="a4-red-stamp" hidden>已复核签章</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

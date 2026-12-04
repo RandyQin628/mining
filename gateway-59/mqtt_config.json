@@ -1,0 +1,27 @@
+{
+  "active_profile": "dev_public_default",
+  "profiles": {
+    "dev_public_default": {
+      "_comment": "STAGE 1-2 DEV DEFAULT ONLY! Public broker for zero-cost 4G loopback test; switch to private_roadshow_or_mine for customer demos & field挂测!",
+      "host": "broker.emqx.io",
+      "port": 1883,
+      "username": "",
+      "password": "",
+      "tls_enabled": false,
+      "ca_cert_path": "",
+      "topic_prefix": "mineshield/dev_cdut_xfgw08_9c4e",
+      "qos": 1
+    },
+    "private_roadshow_or_mine": {
+      "_comment": "PRODUCTION / ROADSHOW PROFILE: Self-hosted Mosquitto or EMQX Enterprise with mandatory auth & optional TLS",
+      "host": "mqtt.your-mineshield-server.cn",
+      "port": 8883,
+      "username": "xf_gw08_gateway",
+      "password": "CHANGE_ME_STRONG_SECRET",
+      "tls_enabled": true,
+      "ca_cert_path": "./certs/ca.crt",
+      "topic_prefix": "mineshield/prod/guizhou_mine_01",
+      "qos": 1
+    }
+  }
+}

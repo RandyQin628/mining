@@ -1,0 +1,456 @@
+/**
+ * Page 1 (`/overview`) — HiDPI Native Responsive CGCS2000 Topographic Slope & Goaf Sandbox
+ * Features:
+ *   - ResizeObserver + window.devicePixelRatio 1:1 crisp subpixel rendering
+ *   - Smart per-station leader-line callouts (zero collision with S12°E slip vector or scarp)
+ *   - 4-edge clamped hover tooltip
+ */
+
+const LEVEL_COLORS = {
+  NORMAL: '#10b981',
+  BLUE: '#3b82f6',
+  YELLOW: '#f59e0b',
+  ORANGE: '#f97316',
+  RED: '#ef4444',
+};
+
+const LEVEL_LABELS = {
+  NORMAL: '正常',
+  BLUE: 'IV级蓝',
+  YELLOW: 'III级黄',
+  ORANGE: 'II级橙',
+  RED: 'I级红',
+};
+
+// Custom non-overlapping callout offsets (dx, dy from pin center to callout box center/edge)
+const PIN_CALLOUT_OFFSETS = {
+  L1LF04: { side: 'left', dy: -22 },
+  L1GP02: { side: 'left', dy: -2 },
+  L1LF03: { side: 'right', dy: 6 },
+  L1LF01: { side: 'top', dy: -24 },
+  L1LF02: { side: 'bottom', dy: 20 },
+  L3YL01: { side: 'left', dy: 8 },
+};
+
+export class CgcsSlopeMapSandbox {
+  constructor(canvasEl, tooltipEl, onSelectStation) {
+    this.canvas = canvasEl;
+    this.ctx = canvasEl.getContext('2d');
+    this.tooltip = tooltipEl;
+    this.onSelectStation = onSelectStation;
+
+    this.cssW = 680;
+    this.cssH = 392;
+    this.stations = [];
+    this.showSatGrid = false;
+    this.zoom = 1.0;
+    this.panX = 0;
+    this.panY = 0;
+    this.dragging = false;
+    this.lastMouse = { x: 0, y: 0 };
+    this.hoveredStation = null;
+    this.pulsePhase = 0;
+    this._hitTargets = [];
+
+    this._initResizeObserver();
+    this._bindEvents();
+    this._startPulseLoop();
+  }
+
+  _initResizeObserver() {
+    const syncSize = () => {
+      const wrap = this.canvas.parentElement;
+      if (!wrap) return;
+      const rect = wrap.getBoundingClientRect();
+      if (rect.width < 20 || rect.height < 20) return;
+      const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+      this.cssW = rect.width;
+      this.cssH = rect.height;
+      const targetW = Math.round(rect.width * dpr);
+      const targetH = Math.round(rect.height * dpr);
+      if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+        this.canvas.width = targetW;
+        this.canvas.height = targetH;
+      }
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.render();
+    };
+
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this._ro = new ResizeObserver(() => syncSize());
+      this._ro.observe(this.canvas.parentElement);
+    }
+    window.addEventListener('resize', syncSize);
+    syncSize();
+  }
+
+  setStations(stations) {
+    this.stations = stations || [];
+    this.render();
+  }
+
+  setSatGrid(enabled) {
+    this.showSatGrid = Boolean(enabled);
+    this.render();
+  }
+
+  resetView() {
+    this.zoom = 1.0;
+    this.panX = 0;
+    this.panY = 0;
+    this.render();
+  }
+
+  _bindEvents() {
+    this.canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      this.zoom = Math.min(2.4, Math.max(0.78, this.zoom * factor));
+      this.render();
+    }, { passive: false });
+
+    this.canvas.addEventListener('mousedown', (e) => {
+      this.dragging = true;
+      this.lastMouse = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener('mouseup', () => {
+      this.dragging = false;
+    });
+
+    this.canvas.addEventListener('mousemove', (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+
+      if (this.dragging) {
+        this.panX += e.clientX - this.lastMouse.x;
+        this.panY += e.clientY - this.lastMouse.y;
+        this.lastMouse = { x: e.clientX, y: e.clientY };
+        this.render();
+        return;
+      }
+
+      let found = null;
+      for (const t of this._hitTargets) {
+        const dx = cx - t.sx;
+        const dy = cy - t.sy;
+        if (dx * dx + dy * dy <= 16 * 16) {
+          found = t.station;
+          break;
+        }
+      }
+      this.hoveredStation = found;
+      if (found) {
+        this.canvas.style.cursor = 'pointer';
+        const tel = found.latest || {};
+        const lvl = tel.alarm_level || 'NORMAL';
+        const disp = tel.akf_disp_mm !== undefined ? `${tel.akf_disp_mm.toFixed(2)} mm` : '--';
+        const vel = tel.velocity_mm_d !== undefined ? `${tel.velocity_mm_d.toFixed(2)} mm/d` : '--';
+        const tdeg = tel.tangent_deg !== undefined ? `${tel.tangent_deg.toFixed(1)}°` : '--';
+        this.tooltip.hidden = false;
+        const tipW = 242;
+        const tipH = 98;
+        const leftPx = cx + 16 + tipW > rect.width ? Math.max(8, cx - tipW - 14) : cx + 14;
+        const topPx = Math.min(rect.height - tipH - 8, Math.max(8, cy - 16));
+        this.tooltip.style.left = `${leftPx}px`;
+        this.tooltip.style.top = `${topPx}px`;
+        this.tooltip.innerHTML = `
+          <div style="font-weight:700;color:#38bdf8;margin-bottom:2px">${found.point_id} · ${found.point_name}</div>
+          <div>状态：<strong>${LEVEL_LABELS[lvl] || lvl}</strong> | 档位：${tel.sampling_tier_s || 1800}s</div>
+          <div>累积变形：${disp} | 速率：${vel}</div>
+          <div>切线角 T：${tdeg} | 高程：${found.elev_m} m</div>
+          <div style="color:#94a3b8;font-size:10.5px;margin-top:2px">点击进入四轨同步切线角分析舱 →</div>
+        `;
+      } else {
+        this.canvas.style.cursor = this.dragging ? 'grabbing' : 'grab';
+        this.tooltip.hidden = true;
+      }
+    });
+
+    this.canvas.addEventListener('mouseleave', () => {
+      this.tooltip.hidden = true;
+    });
+
+    this.canvas.addEventListener('click', () => {
+      if (this.hoveredStation && this.onSelectStation) {
+        this.onSelectStation(this.hoveredStation.point_id);
+      }
+    });
+  }
+
+  _startPulseLoop() {
+    const tick = () => {
+      this.pulsePhase = (this.pulsePhase + 0.05) % (Math.PI * 2);
+      const hasAlert = this.stations.some((s) => {
+        const l = s.latest?.alarm_level;
+        return l === 'ORANGE' || l === 'RED' || l === 'YELLOW';
+      });
+      if (hasAlert && !this.canvas.closest('[hidden]')) {
+        this.render();
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  _worldToScreen(wx, wy) {
+    const w = this.cssW;
+    const h = this.cssH;
+    const normX = (wx - 210) / 570;
+    const normY = 1.0 - (wy - 102) / 318;
+    const padX = 56;
+    const padY = 30;
+    const baseX = padX + normX * (w - padX * 2);
+    const baseY = padY + normY * (h - padY * 2);
+    const cx = w / 2;
+    const cy = h / 2;
+    return {
+      x: cx + (baseX - cx) * this.zoom + this.panX,
+      y: cy + (baseY - cy) * this.zoom + this.panY,
+    };
+  }
+
+  render() {
+    const ctx = this.ctx;
+    const w = this.cssW;
+    const h = this.cssH;
+    if (w < 20 || h < 20) return;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // 1. Background
+    if (this.showSatGrid) {
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#15251e');
+      grad.addColorStop(0.55, '#1b2923');
+      grad.addColorStop(1, '#16202e');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      ctx.fillStyle = '#111924';
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // 2. CGCS2000 Metric Grid
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)';
+    ctx.lineWidth = 1;
+    ctx.font = '10.5px Consolas, monospace';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.50)';
+    for (let gx = 250; gx <= 750; gx += 125) {
+      const p1 = this._worldToScreen(gx, 102);
+      const p2 = this._worldToScreen(gx, 420);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+      ctx.fillText(`E35584${gx}`, p1.x - 26, h - 7);
+    }
+    for (let gy = 140; gy <= 395; gy += 85) {
+      const p1 = this._worldToScreen(210, gy);
+      const p2 = this._worldToScreen(780, gy);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+      ctx.fillText(`N2846${gy}`, 6, p1.y - 3);
+    }
+
+    // 3. Elevation Contours
+    const contours = [
+      { elev: 1715, yBase: 374, amp: 20 },
+      { elev: 1690, yBase: 332, amp: 18 },
+      { elev: 1665, yBase: 290, amp: 16 },
+      { elev: 1640, yBase: 248, amp: 14 },
+      { elev: 1615, yBase: 206, amp: 11 },
+      { elev: 1595, yBase: 164, amp: 7 },
+    ];
+    contours.forEach((c, idx) => {
+      ctx.beginPath();
+      ctx.strokeStyle = idx % 2 === 0 ? 'rgba(100, 180, 160, 0.32)' : 'rgba(100, 180, 160, 0.18)';
+      ctx.lineWidth = idx % 2 === 0 ? 1.25 : 0.85;
+      for (let wx = 225; wx <= 765; wx += 18) {
+        const wy = c.yBase + Math.sin((wx - 260) / 85) * c.amp + Math.cos((wx - 480) / 55) * 5;
+        const pt = this._worldToScreen(wx, wy);
+        if (wx === 225) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      }
+      ctx.stroke();
+      const lblPt = this._worldToScreen(730, c.yBase + 5);
+      ctx.fillStyle = 'rgba(167, 243, 208, 0.50)';
+      ctx.fillText(`${c.elev}m`, lblPt.x, lblPt.y);
+    });
+
+    // 4. Underground Goaf Subsidence Influence Polygon
+    const goafPoly = [
+      [325, 382], [605, 386], [648, 255], [558, 205], [340, 228],
+    ];
+    ctx.save();
+    ctx.beginPath();
+    goafPoly.forEach(([wx, wy], i) => {
+      const p = this._worldToScreen(wx, wy);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.07)';
+    ctx.fill();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.78)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+    const goafLbl = this._worldToScreen(392, 368);
+    ctx.fillStyle = '#fca5a5';
+    ctx.font = 'bold 11.5px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText('井下采空沉陷叠加拉裂影响区', goafLbl.x, goafLbl.y);
+
+    // 5. Rear Head-Scarp Tension Crack Arc
+    ctx.save();
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    for (let wx = 350; wx <= 560; wx += 15) {
+      const wy = 304 + Math.sin((wx - 350) / 70) * 16;
+      const p = this._worldToScreen(wx, wy);
+      if (wx === 350) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // 6. Slope-Toe Industrial Plaza Protection Perimeter
+    const plazaPoly = [
+      [360, 158], [615, 158], [628, 115], [348, 115],
+    ];
+    ctx.save();
+    ctx.beginPath();
+    plazaPoly.forEach(([wx, wy], i) => {
+      const p = this._worldToScreen(wx, wy);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.restore();
+    const plazaLbl = this._worldToScreen(395, 132);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = 'bold 11.5px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText('坡脚工业广场办公楼 / 副井口重点保护红线', plazaLbl.x, plazaLbl.y);
+
+    // 7. Main Slip Vector Arrow (label placed cleanly to the RIGHT of the shaft)
+    const vStart = this._worldToScreen(488, 308);
+    const vEnd = this._worldToScreen(508, 184);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.80)';
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.moveTo(vStart.x, vStart.y);
+    ctx.lineTo(vEnd.x, vEnd.y);
+    ctx.stroke();
+    const ang = Math.atan2(vEnd.y - vStart.y, vEnd.x - vStart.x);
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.92)';
+    ctx.beginPath();
+    ctx.moveTo(vEnd.x, vEnd.y);
+    ctx.lineTo(vEnd.x - 10 * Math.cos(ang - 0.4), vEnd.y - 10 * Math.sin(ang - 0.4));
+    ctx.lineTo(vEnd.x - 10 * Math.cos(ang + 0.4), vEnd.y - 10 * Math.sin(ang + 0.4));
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = 'bold 11px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText('主滑方向 S12°E', (vStart.x + vEnd.x) / 2 + 12, (vStart.y + vEnd.y) / 2 - 4);
+    ctx.restore();
+
+    // 8. North Compass & Scale Bar
+    ctx.save();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 11.5px Consolas, monospace';
+    ctx.fillText('N ▲', w - 42, 22);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(w - 122, h - 32, 110, 20);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(w - 114, h - 19);
+    ctx.lineTo(w - 62, h - 19);
+    ctx.stroke();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '10px Consolas, monospace';
+    ctx.fillText('100m CGCS2000', w - 114, h - 22);
+    ctx.restore();
+
+    // 9. Station Pins + Non-Overlapping Leader-Line Callouts
+    this._hitTargets = [];
+    for (const st of this.stations) {
+      const pt = this._worldToScreen(st.map_x, st.map_y);
+      const tel = st.latest || {};
+      const lvl = tel.alarm_level || 'NORMAL';
+      const color = LEVEL_COLORS[lvl] || LEVEL_COLORS.NORMAL;
+
+      this._hitTargets.push({ sx: pt.x, sy: pt.y, station: st });
+
+      if (lvl === 'RED' || lvl === 'ORANGE' || lvl === 'YELLOW') {
+        const pulseR = 10 + (Math.sin(this.pulsePhase) * 0.5 + 0.5) * (lvl === 'RED' ? 16 : 10);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pulseR, 0, Math.PI * 2);
+        ctx.fillStyle = lvl === 'RED' ? 'rgba(239, 68, 68, 0.32)' : 'rgba(249, 115, 22, 0.24)';
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      const metricStr = st.monitor_type === 'RAINFALL'
+        ? `${(tel.rain_1h_mm || 0).toFixed(1)}mm/h`
+        : `${(tel.velocity_mm_d || 0).toFixed(1)}mm/d`;
+      const labelText = `${st.point_id} · ${metricStr}`;
+      ctx.font = 'bold 11px Consolas, "Microsoft YaHei UI", sans-serif';
+      const tw = ctx.measureText(labelText).width + 12;
+      const th = 18;
+
+      const cfg = PIN_CALLOUT_OFFSETS[st.point_id] || { side: 'top', dy: -24 };
+      let lx = pt.x - tw / 2;
+      let ly = pt.y + cfg.dy;
+      if (cfg.side === 'left') {
+        lx = pt.x - tw - 14;
+        ly = pt.y + cfg.dy - th / 2;
+      } else if (cfg.side === 'right') {
+        lx = pt.x + 14;
+        ly = pt.y + cfg.dy - th / 2;
+      }
+      lx = Math.min(w - tw - 6, Math.max(6, lx));
+      ly = Math.min(h - th - 6, Math.max(6, ly));
+
+      // Subtle leader line connecting pin to pill
+      const boxCx = lx + tw / 2;
+      const boxCy = ly + th / 2;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y);
+      ctx.lineTo(boxCx, boxCy);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(lx, ly, tw, th, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(labelText, lx + 6, ly + 13);
+    }
+  }
+}
