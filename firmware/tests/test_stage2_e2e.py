@@ -162,7 +162,23 @@ def run_e2e_suite() -> None:
                 "/api/ka59/verify-unseal", json={"envelope": sample_pkt["envelope"]}
             ).json()
             assert unsealed_res["verified_ok"] is True and unsealed_res["sha256_matched"] is True
-            assert unsealed_res["unsealed_payload"]["mine_code"] == "91520281MA6DJ88X9K"
+            assert unsealed_res["unsealed_payload"]["mine_code"] == "91520200DEMO59XXXX"
+            assert "monitor_type" in unsealed_res["unsealed_payload"]
+            assert "disp_mm" in unsealed_res["unsealed_payload"]
+            assert "effective_rain_mm" in unsealed_res["unsealed_payload"]
+            assert len(unsealed_res["audit_report"]["steps"]) == 4
+            assert all(s["status"] == "PASS" for s in unsealed_res["audit_report"]["steps"])
+
+            # Verify 1-byte ciphertext tampering is physically blocked at Stage 2 (AES-256-GCM InvalidTag)!
+            import base64 as _b64
+            tampered_env = dict(sample_pkt["envelope"])
+            raw_cipher = bytearray(_b64.b64decode(tampered_env["cipher_payload_b64"]))
+            raw_cipher[10] ^= 0xFF
+            tampered_env["cipher_payload_b64"] = _b64.b64encode(bytes(raw_cipher)).decode("ascii")
+            tampered_res = client.post("/api/ka59/verify-unseal", json={"envelope": tampered_env}).json()
+            assert tampered_res["verified_ok"] is False and tampered_res["sha256_matched"] is False
+            assert tampered_res["audit_report"]["failed_stage"] == 2
+            assert tampered_res["audit_report"]["error_code"] == "AES_GCM_AUTH_TAG_MISMATCH"
             print(
                 f"[PASS] 7. KuangAn-59 Crypto Pipeline: {sample_pkt['raw_bytes']}B -> {sample_pkt['gzip_bytes']}B "
                 f"(-{sample_pkt['saving_pct']}%) + RSA-2048 OAEP Unseal & SHA-256 Verified"
@@ -199,7 +215,24 @@ def run_e2e_suite() -> None:
             assert lf04_st["alarm_level"] == "RED"
             alerts2 = client2.get("/api/alerts").json()["alerts"]
             assert any(a["point_id"] == "L1LF04" and a["alarm_level"] == "RED" for a in alerts2)
-            print("[PASS] 9. Server Restart Persistence & Non-Colliding msg_id Regression Verified")
+            # Verify repeat scenario run deduplicated/merged L1LF04 instead of duplicating rows!
+            lf04_alerts = [a for a in alerts2 if a["point_id"] == "L1LF04"]
+            assert len(lf04_alerts) == 1, f"Expected 1 merged L1LF04 alert row, got {len(lf04_alerts)}"
+
+            # Verify L1GP02 reached ORANGE (526.49 mm/d) without conflicting with 500 mm/d crack backstop
+            gp02_st = next(x for x in ov2["stations"] if x["point_id"] == "L1GP02")["latest"]
+            assert gp02_st["alarm_level"] == "ORANGE" and abs(gp02_st["velocity_mm_d"] - 526.49) < 1.0
+
+            # 10. All-Devices 2x3 Overview API Legal Firewall & Offline HD Satellite Asset Check
+            all_mine = client2.get("/api/timeseries-all?role=mine&limit=30").json()
+            all_exp = client2.get("/api/timeseries-all?role=expert&limit=30").json()
+            assert len(all_mine["devices"]) == 6
+            assert "expert_internal_1v_diag" not in str(all_mine)
+            assert "expert_internal_1v_diag" in str(all_exp)
+
+            sat_resp = client2.get("/assets/panjiang_satellite_hd.jpg")
+            assert sat_resp.status_code == 200 and len(sat_resp.content) > 400_000
+            print("[PASS] 9 & 10. Restart Persistence, Alert Deduplication, 6-Device API & Offline HD Satellite Verified")
 
     print("=" * 78)
     print(" ALL STAGE 2 AUTOMATED TESTS PASSED 100%!")

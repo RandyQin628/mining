@@ -3,6 +3,8 @@
  * and Zero-Double-Scroll <dialog> 5–10 Min Expert Verification & A4 Official Red-Header《险情快报》Workbench.
  */
 
+import { formatAlarmLabel } from './labels.js?v=2.6';
+
 const LEVEL_CN = {
   RED: '特急 · I级红色预警（立即撤人封控）',
   ORANGE: '紧急 · II级橙色预警（暂停坡脚作业）',
@@ -164,7 +166,7 @@ export class AlertsBulletinController {
             <strong>${this._esc(a.point_id)} · ${this._esc(a.point_name)}</strong><br>
             <span class="st-sub">${this._esc(a.mechanism_type)}</span>
           </td>
-          <td><span class="lvl-pill lvl-${a.alarm_level}">${a.alarm_level}</span></td>
+          <td><span class="lvl-pill lvl-${a.alarm_level}">${formatAlarmLabel(a.alarm_level)}</span></td>
           <td style="font-family:var(--font-mono);white-space:nowrap">
             ${Number(a.peak_disp_mm).toFixed(2)} mm / <strong>${Number(a.peak_velocity_mm_d).toFixed(2)} mm/d</strong><br>
             T = ${Number(a.tangent_deg).toFixed(1)}°

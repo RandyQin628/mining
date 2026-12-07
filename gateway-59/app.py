@@ -38,6 +38,8 @@ from audit_store import ComplianceAuditStore
 from crypto_ka59 import Ka59CryptoPipeline, format_beijing_time
 from mqtt_settings import DEFAULT_CONFIG_PATH, MqttBrokerSettings, load_mqtt_settings
 from scenario_runner import (
+    DEMO_CENTER_LAT,
+    DEMO_CENTER_LON,
     DEMO_DATA_PROVENANCE,
     MINE_CREDIT_CODE,
     MINE_DISPLAY_NAME,
@@ -275,7 +277,9 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
             "mine": {
                 "credit_code": MINE_CREDIT_CODE,
                 "name": MINE_DISPLAY_NAME,
-                "coord_crs": "CGCS2000 / 3-degree Gauss-Kruger Zone 35",
+                "center_lon": DEMO_CENTER_LON,
+                "center_lat": DEMO_CENTER_LAT,
+                "coord_crs": "CGCS2000 (104.67135°E, 26.34771°N · 测点相对位置为示意布设)",
                 "compliance": ["矿安综〔2023〕59号", "DZ/T 0450—2023", "GB/T 38509—2020"],
                 "provenance": DEMO_DATA_PROVENANCE,
             },
@@ -327,6 +331,35 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
                 "min_activation_disp_mm": 10.0,
                 "v_min_mm_d": 1.0,
             },
+        }
+
+    @app.get("/api/timeseries-all")
+    async def api_timeseries_all(
+        role: str = Query(default="mine", pattern="^(mine|expert)$"),
+        limit: int = Query(default=48, ge=5, le=200),
+    ) -> Dict[str, object]:
+        latest_by_id = {row["point_id"]: row for row in store.get_latest_per_point(role=role)}
+        devices = []
+        for pid, meta in STATION_CATALOG.items():
+            series = store.query_timeseries(point_id=pid, role=role, limit=limit)
+            for item in series:
+                item["collect_time_bj"] = format_beijing_time(float(item["collect_epoch"]))
+            lat_obj = latest_by_id.get(pid)
+            if lat_obj is not None:
+                lat_obj["collect_time_bj"] = format_beijing_time(float(lat_obj["collect_epoch"]))
+            devices.append(
+                {
+                    "point_id": pid,
+                    "meta": meta,
+                    "latest": lat_obj,
+                    "series": series,
+                }
+            )
+        return {
+            "role": role,
+            "provenance": DEMO_DATA_PROVENANCE,
+            "devices": devices,
+            "blast_events": store.get_blast_events(limit=20),
         }
 
     @app.post("/api/uplink")
@@ -408,14 +441,12 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
 
     @app.post("/api/ka59/verify-unseal")
     async def api_ka59_verify_unseal(req: UnsealVerifyRequest) -> Dict[str, object]:
-        try:
-            unsealed = crypto.unseal_ka59_envelope(req.envelope)
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"RSA-2048/AES-GCM unseal failed: {exc}")
+        report = crypto.inspect_and_unseal_ka59_envelope(req.envelope)
         return {
-            "verified_ok": True,
-            "sha256_matched": True,
-            "unsealed_payload": unsealed,
+            "verified_ok": report["verified_ok"],
+            "sha256_matched": report["sha256_matched"],
+            "unsealed_payload": report["unsealed_payload"],
+            "audit_report": report,
         }
 
     @app.post("/api/sandbox/play/{scenario_name}")
@@ -433,7 +464,8 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
             res = await core.play_scenario(scenario_name, step_delay_s=0.0)
             return {"status": "completed", "result": res}
 
-        asyncio.create_task(core.play_scenario(scenario_name, step_delay_s=0.14))
+        # ~20s smooth multi-station evolution (~22 frames x 0.90s = 19.8s)
+        asyncio.create_task(core.play_scenario(scenario_name, step_delay_s=0.90))
         return {"status": "started", "scenario": scenario_name}
 
     @app.post("/api/sandbox/reset")

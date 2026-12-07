@@ -54,9 +54,11 @@ XF_MSG_HEARTBEAT = 0x01
 XF_MSG_CREEP = 0x02
 XF_MSG_EVENT = 0x03
 
-MINE_CREDIT_CODE = "91520281MA6DJ88X9K"
-MINE_DISPLAY_NAME = "盘州恒普煤矿工业广场后山采动边坡示范区"
-DEMO_DATA_PROVENANCE = "基于 2024·06·24 现场实测关键节点重构演示序列（非原始连续CSV）"
+MINE_CREDIT_CODE = "91520200DEMO59XXXX"
+MINE_DISPLAY_NAME = "六盘水市水城区都格镇新盘村 · 盘江恒普煤矿后山边坡示范区"
+DEMO_CENTER_LON = 104.67135
+DEMO_CENTER_LAT = 26.34771
+DEMO_DATA_PROVENANCE = "基于 2024·06·24 现场实测关键节点重构演示序列（测点空间位置为示意布设）"
 
 
 class UplinkFrame36(ctypes.Structure):
@@ -165,10 +167,10 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "partition_code": "02",
         "slope_seq": 1,
         "point_seq": 4,
-        "cgcs2000_e": 35584482.0,
-        "cgcs2000_n": 2846315.0,
-        "map_x": 482.0,
-        "map_y": 315.0,
+        "cgcs2000_e": 35584472.0,
+        "cgcs2000_n": 2846355.0,
+        "map_x": 472.0,
+        "map_y": 355.0,
         "elev_m": 1688.5,
         "solar_w": 10,
         "battery_ah": 12.0,
@@ -183,10 +185,10 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "partition_code": "02",
         "slope_seq": 1,
         "point_seq": 2,
-        "cgcs2000_e": 35584498.0,
-        "cgcs2000_n": 2846252.0,
-        "map_x": 498.0,
-        "map_y": 252.0,
+        "cgcs2000_e": 35584476.0,
+        "cgcs2000_n": 2846267.0,
+        "map_x": 476.0,
+        "map_y": 267.0,
         "elev_m": 1656.0,
         "solar_w": 60,
         "battery_ah": 38.0,
@@ -201,10 +203,10 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "partition_code": "02",
         "slope_seq": 1,
         "point_seq": 1,
-        "cgcs2000_e": 35584356.0,
-        "cgcs2000_n": 2846298.0,
-        "map_x": 356.0,
-        "map_y": 298.0,
+        "cgcs2000_e": 35584385.0,
+        "cgcs2000_n": 2846315.0,
+        "map_x": 385.0,
+        "map_y": 315.0,
         "elev_m": 1679.2,
         "solar_w": 10,
         "battery_ah": 12.0,
@@ -219,10 +221,10 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "partition_code": "01",
         "slope_seq": 1,
         "point_seq": 2,
-        "cgcs2000_e": 35584628.0,
-        "cgcs2000_n": 2846332.0,
-        "map_x": 628.0,
-        "map_y": 332.0,
+        "cgcs2000_e": 35584658.0,
+        "cgcs2000_n": 2846348.0,
+        "map_x": 658.0,
+        "map_y": 348.0,
         "elev_m": 1704.0,
         "solar_w": 15,
         "battery_ah": 16.0,
@@ -237,10 +239,10 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "partition_code": "02",
         "slope_seq": 1,
         "point_seq": 3,
-        "cgcs2000_e": 35584515.0,
-        "cgcs2000_n": 2846195.0,
-        "map_x": 515.0,
-        "map_y": 195.0,
+        "cgcs2000_e": 35584488.0,
+        "cgcs2000_n": 2846189.0,
+        "map_x": 488.0,
+        "map_y": 189.0,
         "elev_m": 1624.5,
         "solar_w": 10,
         "battery_ah": 12.0,
@@ -255,10 +257,10 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "partition_code": "02",
         "slope_seq": 1,
         "point_seq": 1,
-        "cgcs2000_e": 35584395.0,
-        "cgcs2000_n": 2846168.0,
-        "map_x": 395.0,
-        "map_y": 168.0,
+        "cgcs2000_e": 35584374.0,
+        "cgcs2000_n": 2846144.0,
+        "map_x": 374.0,
+        "map_y": 144.0,
         "elev_m": 1598.0,
         "solar_w": 20,
         "battery_ah": 20.0,
@@ -276,6 +278,12 @@ for _pid, _meta in STATION_CATALOG.items():
     )
     _meta["slope_code"] = _sc
     _meta["point_code"] = _pc
+    # Map local meter offsets around (488, 255) onto real demonstration center (104.67135E, 26.34771N)
+    _dx_m = float(_meta["map_x"]) - 488.0
+    _dy_m = float(_meta["map_y"]) - 255.0
+    _meta["lon"] = round(DEMO_CENTER_LON + (_dx_m / 99580.0), 6)
+    _meta["lat"] = round(DEMO_CENTER_LAT + (_dy_m / 111132.0), 6)
+    _meta["coord_note"] = "示意布设坐标"
 
 
 BroadcastCallback = Callable[[Dict[str, object]], Awaitable[None]]
@@ -384,7 +392,13 @@ class MineShieldCoreOrchestrator:
         self.lib.gw_gnss_akf_init(ctypes.byref(self.gnss_akf_ctx), 15, 1.8, 2e-7)
 
         self.soil_engines: Dict[str, SoilDumpWarningEngine] = {
-            pid: SoilDumpWarningEngine(SoilDumpModelConfig(v_min_mm_d=1.0, min_activation_disp_mm=10.0))
+            pid: SoilDumpWarningEngine(
+                SoilDumpModelConfig(
+                    v_min_mm_d=52.0 if m["monitor_type"] == "SOIL_GNSS" else 1.0,
+                    min_activation_disp_mm=10.0,
+                    vel_red_backstop_mm_d=750.0 if m["monitor_type"] == "SOIL_GNSS" else 500.0,
+                )
+            )
             for pid, m in STATION_CATALOG.items()
             if m["monitor_type"] in ("SOIL_CRACK", "SOIL_GNSS")
         }
@@ -620,12 +634,14 @@ class MineShieldCoreOrchestrator:
             "point_code": meta["point_code"],
             "point_id": point_id,
             "point_name": meta["point_name"],
+            "monitor_type": mtype,
             "cgcs2000": [meta["cgcs2000_e"], meta["cgcs2000_n"], meta["elev_m"]],
             "disp_mm": round(akf_disp_mm, 2),
             "net_disp_mm": round(net_disp_mm, 2),
             "velocity_mm_d": round(velocity_mm_d, 2),
             "tangent_deg": round(tangent_deg, 2),
             "rain_1h_mm": round(rain_1h_mm, 2),
+            "effective_rain_mm": round(r_e, 2),
             "ms_event_cnt": ms_event_cnt,
             "alarm_level": alarm_level,
             "collect_epoch": collect_epoch,
@@ -870,38 +886,83 @@ class MineShieldCoreOrchestrator:
                 await self._emit_ws("scenario_status", {"active_scenario": None, "state": "completed"})
             return summary
 
+    def _tick_ambient_companions(self, ep: float, exclude_pids: set[str], rain_h: float = 0.8) -> None:
+        """Advance companion stations gently along the shared timeline so all 6 overview charts move in sync."""
+        if "L3YL01" not in exclude_pids:
+            self.ingest_gateway_uplink(
+                {
+                    "point_id": "L3YL01",
+                    "collect_epoch": ep,
+                    "upload_epoch": ep + 0.4,
+                    "raw_disp_mm": rain_h,
+                    "rain_1h_mm": rain_h,
+                }
+            )
+        for pid in ("L1LF01", "L1LF02", "L1LF03", "L1LF04", "L1GP02"):
+            if pid in exclude_pids:
+                continue
+            cur_d = self._latest_disp(pid, 12.0)
+            tiny_drift = 0.02 * math.sin(ep / 900.0 + len(pid))
+            self.ingest_gateway_uplink(
+                {
+                    "point_id": pid,
+                    "collect_epoch": ep,
+                    "upload_epoch": ep + 0.6,
+                    "raw_disp_mm": cur_d + tiny_drift,
+                    "akf_disp_mm": cur_d + tiny_drift,
+                    "velocity_hint_mm_d": 0.4,
+                    "rain_1h_mm": rain_h,
+                    "ms_event_cnt": 2 if pid == "L1LF02" else 0,
+                }
+            )
+
     async def _run_sync_blast_scenario(self, delay_s: float) -> Dict[str, object]:
         """
-        Scenario 1: 4-Node Synchronous Mining Blast (`138 ms` arrival span) + `1.50 mm` Permanent `BLAST_STEP`
-        Runs through the ACTUAL compiled C99 `gw_correlator_ingest_frame`!
+        Scenario 1 (~20s smooth multi-station evolution):
+        4-Node Synchronous Mining Blast (`138 ms` arrival span) + `1.50 mm` Permanent `BLAST_STEP` stripped -> 0 false alarm!
         """
         ep0 = self._latest_epoch() + 600.0
         base_lf04 = self._latest_disp("L1LF04", 22.5)
+        base_lf01 = self._latest_disp("L1LF01", 8.4)
+        base_lf02 = self._latest_disp("L1LF02", 4.3)
+        base_lf03 = self._latest_disp("L1LF03", 11.7)
         siren_flag = ctypes.c_bool(False)
 
-        # Step A: Prime all 4 nodes in C99 correlator prior to blast
-        for idx, (pid, nid) in enumerate([("L1LF01", 101), ("L1LF02", 102), ("L1LF03", 103), ("L1LF04", 104)]):
-            d0 = self._latest_disp(pid, 10.0)
-            f0 = self._build_wire_verified_frame(nid, XF_MSG_HEARTBEAT, 43000000 + idx * 50, d0, 1.5, pga_mg=9)
+        # Phase 1: 5 quiet pre-blast steps across all 6 stations
+        for pre_k in range(5):
+            ep_pre = ep0 + pre_k * 300.0
+            self._tick_ambient_companions(ep_pre, set(), rain_h=0.6)
+            await self._emit_ws("telemetry_tick", {"point_id": "L1LF04", "scenario": "sync_blast_step", "step": pre_k + 1})
+            if delay_s > 0:
+                await asyncio.sleep(delay_s)
+
+        # Prime all 4 nodes in C99 correlator prior to blast
+        blast_ep = ep0 + 1800.0
+        for idx, (pid, nid, bd) in enumerate(
+            [("L1LF01", 101, base_lf01), ("L1LF02", 102, base_lf02), ("L1LF03", 103, base_lf03), ("L1LF04", 104, base_lf04)]
+        ):
+            f0 = self._build_wire_verified_frame(nid, XF_MSG_HEARTBEAT, 43000000 + idx * 50, bd, 1.2, pga_mg=9)
             self.lib.gw_correlator_ingest_frame(
-                ctypes.byref(self.corr_ctx), int(ep0), ctypes.byref(f0), ctypes.byref(siren_flag)
+                ctypes.byref(self.corr_ctx), int(blast_ep - 300), ctypes.byref(f0), ctypes.byref(siren_flag)
             )
 
-        # Step B: 12:10 PM scheduled mining blast hits all 4 nodes within 138 ms!
-        blast_ep = ep0 + 600.0
-        trig_times = [43800100, 43800148, 43800195, 43800238]  # Span = 138 ms <= 250 ms!
+        # Phase 2: 12:10 PM scheduled mining blast hits all 4 nodes within 138 ms!
+        trig_times = [43800100, 43800148, 43800195, 43800238]
         pgas = [210, 185, 290, 340]
+        step_offsets = {"L1LF01": 0.45, "L1LF02": 0.20, "L1LF03": 0.65, "L1LF04": 1.50}
         decisions = []
-        for (pid, nid), t_ms, pga in zip(
-            [("L1LF01", 101), ("L1LF02", 102), ("L1LF03", 103), ("L1LF04", 104)], trig_times, pgas
+        for (pid, nid, bd), t_ms, pga in zip(
+            [("L1LF01", 101, base_lf01), ("L1LF02", 102, base_lf02), ("L1LF03", 103, base_lf03), ("L1LF04", 104, base_lf04)],
+            trig_times,
+            pgas,
         ):
-            d_now = (base_lf04 + 1.50) if pid == "L1LF04" else (self._latest_disp(pid, 10.0) + 0.35)
+            d_now = bd + step_offsets[pid]
             f_blast = self._build_wire_verified_frame(
                 nid,
                 XF_MSG_EVENT,
                 t_ms,
                 d_now,
-                216.0 if pid == "L1LF04" else 48.0,
+                216.0 if pid == "L1LF04" else 52.0,
                 pga_mg=pga,
                 fsm=3,
                 warn_lvl=1,
@@ -913,8 +974,8 @@ class MineShieldCoreOrchestrator:
             )
             decisions.append(dec)
 
-        # Step C: Post-blast observation frame locks `1.50 mm BLAST_STEP` in C99 correlator and strips velocity!
-        post_ep = blast_ep + 600.0
+        # Post-blast observation frame locks `1.50 mm BLAST_STEP` in C99 correlator
+        post_ep = blast_ep + 300.0
         f_settle = self._build_wire_verified_frame(
             104, XF_MSG_HEARTBEAT, 44400100, base_lf04 + 1.50, 216.0, pga_mg=8, fsm=0, warn_lvl=4
         )
@@ -937,23 +998,31 @@ class MineShieldCoreOrchestrator:
             ),
         )
 
-        # Stream blast & post-blast frames to UI
-        for k in range(5):
+        # Phase 3: 16 post-blast frames (~21 total frames x 0.90s ≈ 19s) across all stations showing flat post-step settle
+        for k in range(16):
             ep_k = blast_ep + k * 300.0
-            self.ingest_gateway_uplink(
-                {
-                    "point_id": "L1LF04",
-                    "collect_epoch": ep_k,
-                    "upload_epoch": ep_k + 0.8,
-                    "raw_disp_mm": base_lf04 + stripped_mm,
-                    "akf_disp_mm": base_lf04 + stripped_mm,
-                    "blast_step_mm": stripped_mm,
-                    "pga_mg": 340 if k == 0 else 8,
-                    "decay_ratio_pct": 11 if k == 0 else 88,
-                    "is_confirmed_blast": (k == 0),
-                }
-            )
-            await self._emit_ws("telemetry_tick", {"point_id": "L1LF04", "scenario": "sync_blast_step"})
+            for pid, bd, pga_v in [
+                ("L1LF01", base_lf01, 210),
+                ("L1LF02", base_lf02, 185),
+                ("L1LF03", base_lf03, 290),
+                ("L1LF04", base_lf04, 340),
+            ]:
+                st_mm = stripped_mm if pid == "L1LF04" else step_offsets[pid]
+                self.ingest_gateway_uplink(
+                    {
+                        "point_id": pid,
+                        "collect_epoch": ep_k,
+                        "upload_epoch": ep_k + 0.8,
+                        "raw_disp_mm": bd + st_mm,
+                        "akf_disp_mm": bd + st_mm,
+                        "blast_step_mm": st_mm,
+                        "pga_mg": pga_v if k == 0 else 8,
+                        "decay_ratio_pct": 11 if k == 0 else 88,
+                        "is_confirmed_blast": (k == 0),
+                    }
+                )
+            self._tick_ambient_companions(ep_k, {"L1LF01", "L1LF02", "L1LF03", "L1LF04"}, rain_h=0.6)
+            await self._emit_ws("telemetry_tick", {"point_id": "L1LF04", "scenario": "sync_blast_step", "step": k + 6})
             if delay_s > 0:
                 await asyncio.sleep(delay_s)
 
@@ -967,39 +1036,48 @@ class MineShieldCoreOrchestrator:
 
     async def _run_panjiang_987_scenario(self, delay_s: float) -> Dict[str, object]:
         """
-        Scenario 2: Verified Panjiang Hengpu 2024-06-24 Rear-Slope Acceleration Replay
-        (`DEMO_DATA_PROVENANCE`: L1GP02 -> 526.49 mm/d Orange; L1LF04 -> 987.00 mm/d & 966.10 mm Red).
+        Scenario 2 (~20s smooth 22-step multi-station evolution):
+        07:25 L1GP02 -> 526.49 mm/d ORANGE early warning, followed by 11:01 L1LF04 -> 987.00 mm/d & 966.10 mm RED!
         """
         ep = self._latest_epoch()
-        # Reset L1LF04 soil engine cleanly if re-running after a previous extreme scenario
         self.soil_engines["L1LF04"] = SoilDumpWarningEngine(
-            SoilDumpModelConfig(v_min_mm_d=1.0, min_activation_disp_mm=10.0)
+            SoilDumpModelConfig(v_min_mm_d=1.0, min_activation_disp_mm=10.0, vel_red_backstop_mm_d=500.0)
+        )
+        self.soil_engines["L1GP02"] = SoilDumpWarningEngine(
+            SoilDumpModelConfig(v_min_mm_d=52.0, min_activation_disp_mm=10.0, vel_red_backstop_mm_d=750.0)
         )
         base_lf04 = 22.50
-        # Prime baseline point at ep so initial_disp_mm = 22.50 mm
-        self.soil_engines["L1LF04"].step(
-            epoch_s=ep,
-            disp_mm=base_lf04,
-            rain_1h_mm=4.0,
-            daily_rain_history_mm=[12.0, 6.0, 0.0],
-        )
+        base_gp02 = 19.50
+        base_lf03 = self._latest_disp("L1LF03", 11.8)
+        base_lf01 = self._latest_disp("L1LF01", 8.5)
+
+        self.soil_engines["L1LF04"].step(epoch_s=ep, disp_mm=base_lf04, rain_1h_mm=4.0, daily_rain_history_mm=[12.0, 6.0])
+        self.soil_engines["L1GP02"].step(epoch_s=ep, disp_mm=base_gp02, rain_1h_mm=4.0, daily_rain_history_mm=[12.0, 6.0])
         self.daily_rain_history_mm = [38.0, 22.0, 14.0, 6.0, 0.0, 0.0, 0.0]  # Re > 55 mm!
 
-        # 14 uniform-dt convex-bounded kinematic stages (strictly monotonic v <= 987.00 mm/d, ZERO Holt dt-overshoot!)
+        # 22 smooth uniform-dt convex-bounded stages (22 x 0.90s = 19.8s total playback, ZERO Holt dt-overshoot!)
         vel_profile = [
-            (24.6, 8.0),
-            (55.0, 12.0),
-            (98.0, 15.5),
-            (155.0, 18.0),
-            (228.0, 21.0),
-            (315.0, 23.5),
-            (415.0, 24.5),
-            (526.49, 25.0),
-            (635.0, 26.0),
-            (738.0, 26.0),
-            (825.0, 24.0),
-            (895.5, 22.0),
-            (951.0, 19.5),
+            (8.0, 4.5),
+            (16.0, 7.0),
+            (28.0, 10.5),
+            (46.0, 14.0),
+            (72.0, 16.5),
+            (108.0, 19.0),
+            (152.0, 21.5),
+            (205.0, 23.5),
+            (268.0, 24.5),
+            (338.0, 25.5),
+            (412.0, 26.0),
+            (488.0, 26.0),
+            (562.0, 25.5),
+            (635.0, 25.0),
+            (706.0, 24.0),
+            (772.0, 23.0),
+            (832.0, 21.5),
+            (882.0, 20.0),
+            (922.0, 19.0),
+            (952.0, 18.0),
+            (974.0, 17.0),
             (987.00, 16.5),
         ]
         total_span_mm = 966.10 - base_lf04
@@ -1012,39 +1090,50 @@ class MineShieldCoreOrchestrator:
                 running_disp = 966.10
             else:
                 running_disp += v_mmd * (uniform_dt_s / 86400.0)
-            lf04_curve.append((uniform_dt_s, running_disp, rain_h))
+            lf04_curve.append((uniform_dt_s, running_disp, v_mmd, rain_h))
 
         peak_vel = 0.0
         final_ack = {}
-        for idx, (dt_s, disp_lf04, rain_h) in enumerate(lf04_curve):
+        running_gp02 = base_gp02
+        for idx, (dt_s, disp_lf04, v_lf04, rain_h) in enumerate(lf04_curve):
             ep += dt_s
-            # Update rain station
+            dt_days = dt_s / 86400.0
+
+            # 1. Rain gauge L3YL01
             self.ingest_gateway_uplink(
                 {
                     "point_id": "L3YL01",
                     "collect_epoch": ep,
-                    "upload_epoch": ep + 0.5,
+                    "upload_epoch": ep + 0.4,
                     "raw_disp_mm": rain_h,
                     "rain_1h_mm": rain_h,
                 }
             )
 
-            # Update L1GP02 GNSS through C99 Hampel(W=15) + AKF (inject multipath spike at idx==4!)
-            gp02_true = 19.5 + 0.54 * (disp_lf04 - base_lf04)
-            gp02_meas = (gp02_true + 42.0) if idx == 4 else (gp02_true + 0.6 * math.sin(idx))
+            # 2. GNSS L1GP02 climbs smoothly up to 526.49 mm/d ORANGE (with Hampel spike rejected at idx==6!)
+            v_gp02 = min(526.49, v_lf04 * 0.62 + 18.0)
+            running_gp02 += v_gp02 * dt_days
+            gp02_meas = (running_gp02 + 44.0) if idx == 6 else (running_gp02 + 0.5 * math.sin(idx))
             akf_out = AkfStepOutC()
             self.lib.gw_gnss_akf_update(
                 ctypes.byref(self.gnss_akf_ctx),
                 gp02_meas,
                 float(dt_s),
-                idx >= 3,  # Crack sensor corroborates creep!
+                idx >= 4,
                 ctypes.byref(akf_out),
             )
+            if idx == len(lf04_curve) - 1:
+                g_eng = self.soil_engines["L1GP02"]
+                g_eng.prev_epoch_s = ep - float(dt_s)
+                g_eng.level_s = akf_out.akf_pos_mm - 526.49 * dt_days
+                g_eng.trend_v_mm_d = 526.49
+                g_eng.prev_v_mm_d = 510.0
+
             self.ingest_gateway_uplink(
                 {
                     "point_id": "L1GP02",
                     "collect_epoch": ep,
-                    "upload_epoch": ep + 0.9,
+                    "upload_epoch": ep + 0.8,
                     "raw_disp_mm": gp02_meas,
                     "akf_disp_mm": akf_out.akf_pos_mm,
                     "outlier_rejected": bool(akf_out.is_outlier),
@@ -1052,15 +1141,38 @@ class MineShieldCoreOrchestrator:
                 }
             )
 
-            # On final anchor frame, align Holt predictor state BEFORE step() so s_res naturally outputs
-            # exact verified field anchor (966.10 mm & 987.00 mm/d, RED, 10s tier, Ka59 sealed)
+            # 3. Companion crack stations L1LF03 (toe -> YELLOW) & L1LF01 (west flank -> BLUE) & L1LF02 (NORMAL)
+            lf03_d = base_lf03 + 0.0082 * (disp_lf04 - base_lf04)
+            lf01_d = base_lf01 + 0.0018 * (disp_lf04 - base_lf04)
+            self.ingest_gateway_uplink(
+                {
+                    "point_id": "L1LF03",
+                    "collect_epoch": ep,
+                    "upload_epoch": ep + 0.7,
+                    "raw_disp_mm": lf03_d,
+                    "akf_disp_mm": lf03_d,
+                    "rain_1h_mm": rain_h,
+                }
+            )
+            self.ingest_gateway_uplink(
+                {
+                    "point_id": "L1LF01",
+                    "collect_epoch": ep,
+                    "upload_epoch": ep + 0.7,
+                    "raw_disp_mm": lf01_d,
+                    "akf_disp_mm": lf01_d,
+                    "rain_1h_mm": rain_h,
+                }
+            )
+            self._tick_ambient_companions(ep, {"L3YL01", "L1GP02", "L1LF03", "L1LF01", "L1LF04"}, rain_h=rain_h)
+
+            # 4. Primary head-scarp crack L1LF04 -> exact 966.10 mm & 987.00 mm/d RED!
             if idx == len(lf04_curve) - 1:
                 eng = self.soil_engines["L1LF04"]
-                dt_days = max(float(dt_s) / 86400.0, 1.0 / 86400.0)
                 eng.prev_epoch_s = ep - float(dt_s)
                 eng.level_s = 966.10 - 987.00 * dt_days
                 eng.trend_v_mm_d = 987.00
-                eng.prev_v_mm_d = 960.0
+                eng.prev_v_mm_d = 965.0
 
             final_ack = self.ingest_gateway_uplink(
                 {
@@ -1070,9 +1182,9 @@ class MineShieldCoreOrchestrator:
                     "raw_disp_mm": disp_lf04,
                     "akf_disp_mm": disp_lf04,
                     "rain_1h_mm": rain_h,
-                    "pga_mg": 35 if idx >= 10 else 12,
+                    "pga_mg": 35 if idx >= 15 else 12,
                     "decay_ratio_pct": 86,
-                    "ms_event_cnt": 6 + idx,
+                    "ms_event_cnt": 4 + (idx // 2),
                 }
             )
             latest_rows = self.store.query_timeseries("L1LF04", role="mine", limit=1)
@@ -1094,71 +1206,120 @@ class MineShieldCoreOrchestrator:
 
     async def _run_offline_wiresnap_scenario(self, delay_s: float) -> Dict[str, object]:
         """
-        Scenario 3: 4G Outage -> Animal Wire-Cut (`L1LF01`, muted) vs Collapse Wire-Snap (`L1LF03`, 0.00° host tilt,
+        Scenario 3 (~20s smooth multi-stage evolution):
+        4G Outage -> Animal Wire-Cut (`L1LF01`, muted) vs Pre-Creep Collapse Wire-Snap (`L1LF03`, 0.00° host tilt,
         local 120dB siren!) -> 4G Recovery + Cloud App-Layer ACK Two-Phase Spooler Drain (`tx_attempt=2`).
         """
         ep = self._latest_epoch() + 300.0
-        self.offline_link_simulated = True
-        self.spooler_backlog_count = 3
-        await self._emit_ws("link_state", {"offline": True, "spooler_backlog": 3})
-
         siren_flag = ctypes.c_bool(False)
+
+        # Phase 1 (4 steps): Normal link -> 4G blackout onset
+        for k in range(4):
+            ep_k = ep + k * 180.0
+            self._tick_ambient_companions(ep_k, set(), rain_h=1.2)
+            if k == 2:
+                self.offline_link_simulated = True
+                self.spooler_backlog_count = 1
+                await self._emit_ws("link_state", {"offline": True, "spooler_backlog": 1})
+            await self._emit_ws("telemetry_tick", {"point_id": "L1LF03", "scenario": "offline_wiresnap", "step": k + 1})
+            if delay_s > 0:
+                await asyncio.sleep(delay_s)
+
+        ep_blackout = ep + 4 * 180.0
 
         # Case A: L1LF01 quiet baseline -> sudden animal/construction wire cut (0.00 deg tilt) -> NO SIREN!
         f_quiet = self._build_wire_verified_frame(101, XF_MSG_HEARTBEAT, 50000100, 8.5, 0.4, pga_mg=6)
         self.lib.gw_correlator_ingest_frame(
-            ctypes.byref(self.corr_ctx), int(ep), ctypes.byref(f_quiet), ctypes.byref(siren_flag)
+            ctypes.byref(self.corr_ctx), int(ep_blackout), ctypes.byref(f_quiet), ctypes.byref(siren_flag)
         )
         f_cut = self._build_wire_verified_frame(
             101, XF_MSG_EVENT, 50060100, 2000.0, 0.4, pga_mg=15, fsm=3, wire_brk=True, warn_lvl=4
         )
         dec_cut = self.lib.gw_correlator_ingest_frame(
-            ctypes.byref(self.corr_ctx), int(ep + 60), ctypes.byref(f_cut), ctypes.byref(siren_flag)
+            ctypes.byref(self.corr_ctx), int(ep_blackout + 60), ctypes.byref(f_cut), ctypes.byref(siren_flag)
         )
         animal_siren = bool(siren_flag.value)
+        mid_cut = self.lib.gw_spooler_enqueue(ctypes.byref(self.spool_ctx), int(ep_blackout + 60), ctypes.byref(f_cut), False)
+        self.spooler_backlog_count = 2
+        await self._emit_ws("link_state", {"offline": True, "spooler_backlog": 2})
+        if delay_s > 0:
+            await asyncio.sleep(delay_s)
 
-        # Enqueue into C99 flash spooler during 4G blackout
-        mid_cut = self.lib.gw_spooler_enqueue(ctypes.byref(self.spool_ctx), int(ep + 60), ctypes.byref(f_cut), False)
-
-        # Case B: L1LF03 accelerating pre-snap creep (45 -> 168 -> 310 mm/d) -> snaps wire (0.00 deg bedrock tilt!)
-        for k, (d_mm, v_mmd) in enumerate([(26.0, 45.0), (52.0, 168.0), (94.0, 310.0)]):
+        # Case B (10 progressive offline steps): L1LF03 accelerating pre-snap creep before snapping 2000mm wire!
+        creep_stages = [
+            (18.0, 28.0),
+            (25.5, 52.0),
+            (35.0, 86.0),
+            (48.0, 128.0),
+            (64.0, 175.0),
+            (84.0, 225.0),
+            (108.0, 272.0),
+            (136.0, 315.0),
+        ]
+        for k, (d_mm, v_mmd) in enumerate(creep_stages):
             fk = self._build_wire_verified_frame(
-                103, XF_MSG_CREEP, 50120000 + k * 60000, d_mm, v_mmd, pga_mg=22, fsm=2, warn_lvl=2
+                103, XF_MSG_CREEP, 50120000 + k * 45000, d_mm, v_mmd, pga_mg=22, fsm=2, warn_lvl=2
             )
             self.lib.gw_correlator_ingest_frame(
-                ctypes.byref(self.corr_ctx), int(ep + 120 + k * 60), ctypes.byref(fk), ctypes.byref(siren_flag)
+                ctypes.byref(self.corr_ctx), int(ep_blackout + 120 + k * 60), ctypes.byref(fk), ctypes.byref(siren_flag)
             )
+            self.spooler_backlog_count = 3 + k
+            await self._emit_ws("link_state", {"offline": True, "spooler_backlog": self.spooler_backlog_count})
+            if delay_s > 0:
+                await asyncio.sleep(delay_s)
 
+        # Wire snaps under active creep (0.00 deg bedrock tilt!) -> LOCAL 120dB SIREN FIRES IMMEDIATELY OFFLINE!
         siren_flag.value = False
+        snap_ep = ep_blackout + 660.0
         f_snap = self._build_wire_verified_frame(
-            103, XF_MSG_EVENT, 50360000, 2000.0, 420.0, pga_mg=65, fsm=3, wire_brk=True, warn_lvl=4
+            103, XF_MSG_EVENT, 50600000, 2000.0, 420.0, pga_mg=65, fsm=3, wire_brk=True, warn_lvl=4
         )
         dec_snap = self.lib.gw_correlator_ingest_frame(
-            ctypes.byref(self.corr_ctx), int(ep + 360), ctypes.byref(f_snap), ctypes.byref(siren_flag)
+            ctypes.byref(self.corr_ctx), int(snap_ep), ctypes.byref(f_snap), ctypes.byref(siren_flag)
         )
         collapse_siren = bool(siren_flag.value)
-        mid_snap = self.lib.gw_spooler_enqueue(ctypes.byref(self.spool_ctx), int(ep + 360), ctypes.byref(f_snap), True)
-
+        if collapse_siren:
+            self.siren_active = True
+            self.siren_reason = "L1LF03 (采空沉陷前缘站) 4G断网态下临滑拉断钢丝绳，网关已毫秒级本地鸣响120dB声光号角！"
+        mid_snap = self.lib.gw_spooler_enqueue(ctypes.byref(self.spool_ctx), int(snap_ep), ctypes.byref(f_snap), True)
+        self.spooler_backlog_count += 1
+        await self._emit_ws("telemetry_tick", {"point_id": "L1LF03", "scenario": "offline_wiresnap"})
         if delay_s > 0:
             await asyncio.sleep(delay_s * 2)
 
         # Simulate 1st transmit without ACK (E840-TTL silent drop), then timeout retransmit (`tx_attempts == 2`) + Cloud ACK!
         rec_out = SpoolRecordC()
         self.lib.gw_spooler_checkout_for_tx(ctypes.byref(self.spool_ctx), 1000, ctypes.byref(rec_out))
-        # Priority-0 urgent frame (`mid_snap`) is checked out FIRST!
         self.lib.gw_spooler_checkout_for_tx(ctypes.byref(self.spool_ctx), 9500, ctypes.byref(rec_out))
         attempts_urgent = int(rec_out.tx_attempts)
 
+        # Phase 3 (5 recovery steps): 4G reconnects, drains Priority-0 collapse frame first + historical creep + maintenance cut
         self.offline_link_simulated = False
-        upload_now = ep + 420.0
+        upload_now = snap_ep + 120.0
 
-        # 1. Drain Priority-0 collapse wire-snap first & commit Cloud ACK in C99 spooler
+        for idx_c, (d_mm, _) in enumerate(creep_stages[::2]):
+            ep_c = ep_blackout + 120 + idx_c * 120
+            self.ingest_gateway_uplink(
+                {
+                    "point_id": "L1LF03",
+                    "collect_epoch": ep_c,
+                    "upload_epoch": upload_now,
+                    "raw_disp_mm": d_mm,
+                    "akf_disp_mm": d_mm,
+                    "tx_attempt": 2,
+                }
+            )
+            self.spooler_backlog_count = max(2, self.spooler_backlog_count - 2)
+            await self._emit_ws("telemetry_tick", {"point_id": "L1LF03", "scenario": "offline_wiresnap"})
+            if delay_s > 0:
+                await asyncio.sleep(delay_s)
+
         ack1 = self.ingest_gateway_uplink(
             {
                 "msg_id": int(mid_snap),
                 "point_id": "L1LF03",
-                "collect_epoch": ep + 360,
-                "upload_epoch": upload_now,
+                "collect_epoch": snap_ep,
+                "upload_epoch": upload_now + 1.0,
                 "raw_disp_mm": 2000.0,
                 "akf_disp_mm": 2000.0,
                 "velocity_hint_mm_d": 420.0,
@@ -1169,23 +1330,22 @@ class MineShieldCoreOrchestrator:
         )
         c_ack1 = CloudAckC()
         ack1_bytes = json.dumps(
-            {"cmd": "cloud_ack", "msg_id": ack1["msg_id"], "status": "ok", "server_epoch": int(upload_now)}
+            {"cmd": "cloud_ack", "msg_id": ack1["msg_id"], "status": "ok", "server_epoch": int(upload_now + 1)}
         ).encode("utf-8")
         if self.lib.xf_parse_cloud_ack_json(ack1_bytes, ctypes.byref(c_ack1)):
             self.lib.gw_spooler_commit_cloud_ack(ctypes.byref(self.spool_ctx), ctypes.byref(c_ack1))
-
+        self.spooler_backlog_count = 1
         await self._emit_ws("telemetry_tick", {"point_id": "L1LF03", "scenario": "offline_wiresnap"})
         if delay_s > 0:
             await asyncio.sleep(delay_s)
 
-        # 2. Drain normal maintenance wire-cut second & commit Cloud ACK
         self.lib.gw_spooler_checkout_for_tx(ctypes.byref(self.spool_ctx), 10000, ctypes.byref(rec_out))
         ack2 = self.ingest_gateway_uplink(
             {
                 "msg_id": int(mid_cut),
                 "point_id": "L1LF01",
-                "collect_epoch": ep + 60,
-                "upload_epoch": upload_now + 1.0,
+                "collect_epoch": ep_blackout + 60,
+                "upload_epoch": upload_now + 2.0,
                 "raw_disp_mm": 2000.0,
                 "akf_disp_mm": 8.5,
                 "wire_break": True,
@@ -1195,12 +1355,13 @@ class MineShieldCoreOrchestrator:
         )
         c_ack2 = CloudAckC()
         ack2_bytes = json.dumps(
-            {"cmd": "cloud_ack", "msg_id": ack2["msg_id"], "status": "ok", "server_epoch": int(upload_now + 1)}
+            {"cmd": "cloud_ack", "msg_id": ack2["msg_id"], "status": "ok", "server_epoch": int(upload_now + 2)}
         ).encode("utf-8")
         if self.lib.xf_parse_cloud_ack_json(ack2_bytes, ctypes.byref(c_ack2)):
             self.lib.gw_spooler_commit_cloud_ack(ctypes.byref(self.spool_ctx), ctypes.byref(c_ack2))
 
         self.spooler_backlog_count = 0
+        self._tick_ambient_companions(upload_now + 3.0, {"L1LF01", "L1LF03"}, rain_h=1.0)
         await self._emit_ws("link_state", {"offline": False, "spooler_backlog": 0})
         await self._emit_ws("telemetry_tick", {"point_id": "L1LF01", "scenario": "offline_wiresnap"})
 
@@ -1215,19 +1376,35 @@ class MineShieldCoreOrchestrator:
 
     async def _run_karst_swarm_scenario(self, delay_s: float) -> Dict[str, object]:
         """
-        Scenario 4: Steep Karst Hard-Rock Caprock (`L1LF02`)
+        Scenario 4 (~20s smooth 20-step evolution): Steep Karst Hard-Rock Caprock (`L1LF02`)
         Tiny macroscopic crack rate (`3.9 mm/d`) + `13.3x..16.0x` natural micro-seismic fracture swarm -> `RED`.
         """
         ep = self._latest_epoch()
-        base_d = self._latest_disp("L1LF02", 4.4)
+        self.karst_engines["L1LF02"] = KarstBrittleWarningEngine(KarstBrittleConfig())
+        base_d = 4.40
+        self.karst_engines["L1LF02"].step(epoch_s=ep, crack_disp_mm=base_d, crack_vel_mm_d=0.6, ms_event_cnt=2)
+
         steps = [
-            (600, 0.25, 1.8, 2),
-            (600, 0.55, 2.2, 2),
-            (600, 1.05, 2.6, 3),
-            (600, 1.65, 3.1, 10),   # 6.7x surge -> 1st swarm window
-            (600, 2.15, 3.5, 12),   # 8.0x surge -> 2nd swarm window -> ORANGE!
-            (300, 2.60, 3.8, 20),   # 13.3x surge -> 1st red window
-            (300, 3.10, 3.9, 24),   # 16.0x surge -> 2nd red window -> RED!
+            (600, 0.12, 1.1, 1),
+            (600, 0.24, 1.3, 2),
+            (600, 0.38, 1.5, 2),
+            (600, 0.54, 1.7, 2),
+            (600, 0.72, 1.9, 3),
+            (600, 0.92, 2.1, 4),
+            (600, 1.14, 2.3, 6),
+            (600, 1.36, 2.5, 8),     # YELLOW (MS elevated)
+            (600, 1.58, 2.8, 9),     # 1st orange swarm window
+            (600, 1.80, 3.0, 11),    # 2nd orange swarm window -> ORANGE!
+            (600, 2.00, 3.2, 12),
+            (600, 2.18, 3.3, 13),
+            (300, 2.34, 3.5, 15),    # 10.0x surge -> 1st red window
+            (300, 2.50, 3.6, 17),    # 2nd red window -> RED!
+            (300, 2.64, 3.7, 19),
+            (300, 2.76, 3.8, 21),
+            (300, 2.88, 3.8, 22),
+            (300, 2.98, 3.9, 23),
+            (300, 3.05, 3.9, 24),
+            (300, 3.10, 3.9, 24),
         ]
         last_ack = {}
         for idx, (dt_s, add_d, vel_hint, ms_cnt) in enumerate(steps):
@@ -1245,6 +1422,7 @@ class MineShieldCoreOrchestrator:
                     "pga_mg": 28 if ms_cnt >= 10 else 6,
                 }
             )
+            self._tick_ambient_companions(ep, {"L1LF02"}, rain_h=0.5)
             await self._emit_ws("telemetry_tick", {"point_id": "L1LF02", "scenario": "karst_swarm", "step": idx + 1})
             if delay_s > 0:
                 await asyncio.sleep(delay_s)

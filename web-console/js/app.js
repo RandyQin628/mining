@@ -1,24 +1,19 @@
 /**
- * MineShield Stage 2 — Main SPA State, Legal Role Firewall, Toast Feedback, WebSocket Bus & Router
+ * MineShield V2.1 — Main SPA State, 3-Mode Satellite Sandbox, 2x3 All-Devices Analysis Matrix,
+ * Legal Role Firewall, Toast Feedback, WebSocket Bus & Router
  */
 
-import { CgcsSlopeMapSandbox } from './map_sandbox.js';
-import { SynchronizedFourTrackChart } from './charts.js';
-import { AlertsBulletinController } from './alerts_bulletin.js';
-import { DevicesKa59Controller } from './devices_ka59.js';
+import { CgcsSlopeMapSandbox } from './map_sandbox.js?v=2.6';
+import { AllDevicesOverviewGrid, SynchronizedFourTrackChart } from './charts.js?v=2.6';
+import { AlertsBulletinController } from './alerts_bulletin.js?v=2.6';
+import { DevicesKa59Controller } from './devices_ka59.js?v=2.6';
+import { formatAlarmLabel, formatSamplingTier } from './labels.js?v=2.6';
 
 const LEVEL_RANK = { NORMAL: 0, BLUE: 1, YELLOW: 2, ORANGE: 3, RED: 4 };
-const LEVEL_TEXT = {
-  NORMAL: '正常',
-  BLUE: 'IV级蓝',
-  YELLOW: 'III级黄',
-  ORANGE: 'II级橙',
-  RED: 'I级红(撤人)',
-};
 
 const SCENARIO_LABELS = {
   sync_blast_step: '剧本01 · 4节点同步放炮与1.50mm台阶剥离',
-  panjiang_987: '剧本02 · 盘江恒普987.00mm/d临滑红警',
+  panjiang_987: '剧本02 · 暴雨耦合L1GP02橙警至L1LF04红警',
   offline_wiresnap: '剧本03 · 4G断网号角逃生与ACK补传',
   karst_swarm: '剧本04 · 喀斯特硬岩16×微破裂群红警',
 };
@@ -27,6 +22,7 @@ class MineShieldApp {
   constructor() {
     this.route = this._detectInitialRoute();
     this.role = 'mine';
+    this.analysisMode = 'all'; // 'all' (default 2x3 6-station overview) | 'single' (4-track deep dive)
     this.selectedPointId = 'L1LF04';
     this.overviewData = null;
     this.lastCompletedScenario = null;
@@ -38,8 +34,14 @@ class MineShieldApp {
       document.getElementById('cgcs-map-canvas'),
       document.getElementById('map-tooltip'),
       (pointId) => {
-        this.selectedPointId = pointId;
-        this.switchRoute('analysis');
+        this.drillIntoSinglePoint(pointId);
+      }
+    );
+
+    this.allDevicesGrid = new AllDevicesOverviewGrid(
+      document.getElementById('an-all-grid'),
+      (pointId) => {
+        this.drillIntoSinglePoint(pointId);
       }
     );
 
@@ -58,6 +60,7 @@ class MineShieldApp {
 
     this._bindGlobalControls();
     this._syncThemeLabel();
+    this._syncAnalysisModeUI();
     this.switchRoute(this.route, false);
     this.refreshAll();
     this._loadBlastSchedules();
@@ -81,13 +84,50 @@ class MineShieldApp {
     return 'overview';
   }
 
+  drillIntoSinglePoint(pointId) {
+    this.selectedPointId = pointId;
+    const sel = document.getElementById('an-station-select');
+    if (sel) sel.value = pointId;
+    this.setAnalysisMode('single');
+    if (this.route !== 'analysis') {
+      this.switchRoute('analysis', true, true);
+    } else {
+      this.refreshAnalysis();
+    }
+  }
+
+  setAnalysisMode(mode) {
+    this.analysisMode = mode === 'single' ? 'single' : 'all';
+    this._syncAnalysisModeUI();
+    this.refreshAnalysis();
+  }
+
+  _syncAnalysisModeUI() {
+    const isSingle = this.analysisMode === 'single';
+    document.querySelectorAll('.vmode-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.anMode === this.analysisMode);
+    });
+    const ovWrap = document.getElementById('an-overview-wrap');
+    const sgWrap = document.getElementById('an-single-wrap');
+    const sgBar = document.getElementById('an-single-toolbar');
+    if (ovWrap) ovWrap.hidden = isSingle;
+    if (sgWrap) sgWrap.hidden = !isSingle;
+    if (sgBar) sgBar.hidden = !isSingle;
+  }
+
   _bindGlobalControls() {
+    // 1. Main Nav Tabs (Clicking Tab 02 opens `2x3 全站设备总览` by default per confirmed spec!)
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (btn.dataset.route === 'analysis') {
+          this.analysisMode = 'all';
+          this._syncAnalysisModeUI();
+        }
         this.switchRoute(btn.dataset.route, true);
       });
     });
 
+    // 2. Legal Role Firewall Switch
     document.querySelectorAll('.seg-btn[data-role]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.role = btn.dataset.role;
@@ -108,6 +148,7 @@ class MineShieldApp {
       });
     });
 
+    // 3. Theme Toggle
     document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
       const meta = document.getElementById('meta-color-scheme');
       const next = meta.content === 'dark' ? 'light' : 'dark';
@@ -115,8 +156,10 @@ class MineShieldApp {
       try { localStorage.setItem('mineshield-scheme', next); } catch (e) {}
       this._syncThemeLabel();
       this.fourTrackChart.render();
+      this.allDevicesGrid.redrawAllCanvases();
     });
 
+    // 4. Sandbox Drawer Toggle
     const btnDrawer = document.getElementById('btn-sandbox-toggle');
     const txtDrawer = document.getElementById('sandbox-toggle-text');
     const shell = document.getElementById('workspace-shell');
@@ -129,13 +172,27 @@ class MineShieldApp {
       });
     }
 
-    document.getElementById('chk-sat-grid')?.addEventListener('change', (e) => {
-      this.mapSandbox.setSatGrid(e.target.checked);
+    // 5. Panorama Sandbox 3-Mode Switch (`contour` | `satellite` | `hybrid`)
+    document.querySelectorAll('.map-mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.mapMode;
+        document.querySelectorAll('.map-mode-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.mapMode === mode);
+        });
+        this.mapSandbox.setMapMode(mode);
+      });
     });
+
     document.getElementById('btn-map-reset')?.addEventListener('click', () => {
       this.mapSandbox.resetView();
     });
 
+    // 6. Analysis Mode Switch (`all` vs `single`) & Station Selector
+    document.querySelectorAll('.vmode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.setAnalysisMode(btn.dataset.anMode);
+      });
+    });
     const sel = document.getElementById('an-station-select');
     if (sel) {
       sel.addEventListener('change', () => {
@@ -147,6 +204,7 @@ class MineShieldApp {
       this.refreshAnalysis();
     });
 
+    // 7. Siren Banner
     document.getElementById('btn-jump-alerts')?.addEventListener('click', () => {
       this.switchRoute('alerts', true);
       const firstPending = (this.overviewData?.alerts || []).find((a) => a.status === 'PENDING_REVIEW')
@@ -161,6 +219,7 @@ class MineShieldApp {
       await this.refreshOverview();
     });
 
+    // 8. 4-Scenario ~20s Smooth Live Injection Buttons
     document.querySelectorAll('.scenario-card-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const sc = btn.dataset.scenario;
@@ -173,7 +232,7 @@ class MineShieldApp {
 
         this.lastCompletedScenario = sc;
         this._updateScenarioCards(sc);
-        this.showToast(`▶ 正在通过 C99 内核注入：${SCENARIO_LABELS[sc] || sc}`);
+        this.showToast(`▶ 开始约 20 秒全站平滑演进：${SCENARIO_LABELS[sc] || sc}`);
         await fetch(`/api/sandbox/play/${sc}`, { method: 'POST' });
       });
     });
@@ -197,7 +256,7 @@ class MineShieldApp {
       btn.classList.toggle('is-streaming', isStreaming);
       btn.classList.toggle('is-last-run', isLast);
       if (stateSpan) {
-        stateSpan.textContent = isStreaming ? '⏳ 推流中...' : isLast ? '✓ 已注入' : '▶ 注入';
+        stateSpan.textContent = isStreaming ? '⏳ 演进中...' : isLast ? '✓ 已注入' : '▶ 注入';
       }
     });
   }
@@ -210,8 +269,11 @@ class MineShieldApp {
     }
   }
 
-  switchRoute(route, pushHistory = true) {
+  switchRoute(route, pushHistory = true, keepAnalysisSubmode = false) {
     this.route = route;
+    if (route === 'analysis' && !keepAnalysisSubmode) {
+      this._syncAnalysisModeUI();
+    }
     document.querySelectorAll('.nav-tab').forEach((t) => {
       t.classList.toggle('active', t.dataset.route === route);
     });
@@ -273,7 +335,7 @@ class MineShieldApp {
       }
     }
     const elHigh = document.getElementById('ov-highest-level');
-    elHigh.textContent = LEVEL_TEXT[highestLvl] || highestLvl;
+    elHigh.textContent = formatAlarmLabel(highestLvl);
     elHigh.style.color = highestLvl === 'RED' ? '#dc2626' : highestLvl === 'ORANGE' ? '#ea580c' : '';
     document.getElementById('ov-highest-sub').textContent = `DZ/T 0450 码: ${highestDzt}`;
 
@@ -295,14 +357,13 @@ class MineShieldApp {
     if (runBadge) {
       if (data.active_scenario) {
         runBadge.className = 'badge-running';
-        runBadge.textContent = '推流中';
+        runBadge.textContent = '演进中';
       } else {
         runBadge.className = 'badge-idle';
         runBadge.textContent = '待命';
       }
     }
     this._updateScenarioCards(data.active_scenario);
-
     this.mapSandbox.setStations(data.stations);
 
     const listWrap = document.getElementById('ov-station-list');
@@ -314,7 +375,6 @@ class MineShieldApp {
           ? `雨强 ${(tel.rain_1h_mm || 0).toFixed(1)} mm/h<br>Re ${(tel.effective_rain_mm || 0).toFixed(1)} mm`
           : `${(tel.akf_disp_mm || 0).toFixed(2)} mm<br><strong>${(tel.velocity_mm_d || 0).toFixed(2)} mm/d</strong>`;
 
-        // Distinct inline diagnostics visible ONLY in Expert View (strictly absent in Mine View!)
         let expertTag = '';
         if (this.role === 'expert' && tel.expert_internal_1v_diag) {
           const d = tel.expert_internal_1v_diag;
@@ -333,15 +393,14 @@ class MineShieldApp {
               ${expertTag}
             </div>
             <div class="st-metrics">${valLine}</div>
-            <div><span class="lvl-pill lvl-${lvl}">${lvl}</span></div>
+            <div><span class="lvl-pill lvl-${lvl}">${formatAlarmLabel(lvl)}</span></div>
           </div>
         `;
       }).join('');
 
       listWrap.querySelectorAll('.station-row-item').forEach((row) => {
         row.addEventListener('click', () => {
-          this.selectedPointId = row.dataset.pid;
-          this.switchRoute('analysis', true);
+          this.drillIntoSinglePoint(row.dataset.pid);
         });
       });
     }
@@ -368,10 +427,20 @@ class MineShieldApp {
   }
 
   async refreshAnalysis() {
+    if (this.analysisMode === 'all') {
+      const resAll = await fetch(`/api/timeseries-all?role=${this.role}&limit=48`);
+      if (!resAll.ok) return;
+      const allData = await resAll.json();
+      document.getElementById('an-provenance').textContent =
+        `全站 6 设备同步视图（点击任意卡片可进入单点四轨精析） · ${allData.provenance}`;
+      this.allDevicesGrid.setData(allData, this.role);
+      return;
+    }
+
     const res = await fetch(`/api/timeseries/${this.selectedPointId}?role=${this.role}&limit=100`);
     if (!res.ok) return;
     const data = await res.json();
-    document.getElementById('an-provenance').textContent = `数据说明：${data.provenance}`;
+    document.getElementById('an-provenance').textContent = `单点四轨精析 (${this.selectedPointId}) · ${data.provenance}`;
 
     const sArr = data.series || [];
     const last = sArr[sArr.length - 1];
@@ -386,11 +455,11 @@ class MineShieldApp {
       document.getElementById('an-val-rain').textContent = `Re ${last.effective_rain_mm.toFixed(1)} mm`;
       document.getElementById('an-sub-ms').textContent =
         `雨强 ${last.rain_1h_mm.toFixed(1)} | 微破裂 ${last.ms_event_cnt}次`;
-      document.getElementById('an-val-level').innerHTML = `<span class="lvl-pill lvl-${last.alarm_level}">${last.alarm_level}</span>`;
-      document.getElementById('an-sub-tier').textContent = `DZ/T 0450 档位: ${last.sampling_tier_s}s/次`;
+      document.getElementById('an-val-level').innerHTML = `<span class="lvl-pill lvl-${last.alarm_level}">${formatAlarmLabel(last.alarm_level)}</span>`;
+      document.getElementById('an-sub-tier').textContent = formatSamplingTier(last.sampling_tier_s, 'full');
     }
 
-    this.fourTrackChart.setData(data);
+    requestAnimationFrame(() => this.fourTrackChart.setData(data));
 
     const expertPanel = document.getElementById('expert-only-1v-panel');
     const expertBody = document.getElementById('expert-1v-content');
@@ -431,7 +500,7 @@ class MineShieldApp {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'scenario_status' && msg.state === 'completed' && this.lastCompletedScenario) {
-          this.showToast(`✓ 演练推流完成：${SCENARIO_LABELS[this.lastCompletedScenario] || this.lastCompletedScenario}`);
+          this.showToast(`✓ 演练完成：${SCENARIO_LABELS[this.lastCompletedScenario] || this.lastCompletedScenario}`);
         }
       } catch (e) {}
       await this.refreshOverview();

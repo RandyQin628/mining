@@ -223,42 +223,79 @@ class ComplianceAuditStore:
             existing = self._conn.execute(
                 """
                 SELECT * FROM alert_bulletins
-                WHERE point_id = ? AND status = 'PENDING_REVIEW'
+                WHERE point_id = ?
                 ORDER BY id DESC LIMIT 1
                 """,
                 (alert["point_id"],),
             ).fetchone()
 
             if existing is not None:
-                # Escalate existing pending alert if severity/velocity increased
                 lvl_rank = {"BLUE": 1, "YELLOW": 2, "ORANGE": 3, "RED": 4}
                 new_lvl = str(alert["alarm_level"])
-                use_lvl = (
-                    new_lvl
-                    if lvl_rank.get(new_lvl, 0) >= lvl_rank.get(existing["alarm_level"], 0)
-                    else existing["alarm_level"]
-                )
-                self._conn.execute(
-                    """
-                    UPDATE alert_bulletins
-                    SET alarm_level = ?,
-                        peak_disp_mm = MAX(peak_disp_mm, ?),
-                        peak_velocity_mm_d = MAX(peak_velocity_mm_d, ?),
-                        tangent_deg = MAX(tangent_deg, ?),
-                        effective_rain_mm = MAX(effective_rain_mm, ?),
-                        ms_surge_ratio = MAX(ms_surge_ratio, ?)
-                    WHERE id = ?
-                    """,
-                    (
-                        use_lvl,
-                        float(alert["peak_disp_mm"]),
-                        float(alert["peak_velocity_mm_d"]),
-                        float(alert["tangent_deg"]),
-                        float(alert["effective_rain_mm"]),
-                        float(alert.get("ms_surge_ratio", 0.0)),
-                        existing["id"],
-                    ),
-                )
+                if existing["status"] == "PENDING_REVIEW":
+                    use_lvl = (
+                        new_lvl
+                        if lvl_rank.get(new_lvl, 0) >= lvl_rank.get(existing["alarm_level"], 0)
+                        else existing["alarm_level"]
+                    )
+                    self._conn.execute(
+                        """
+                        UPDATE alert_bulletins
+                        SET alarm_level = ?,
+                            peak_disp_mm = MAX(peak_disp_mm, ?),
+                            peak_velocity_mm_d = MAX(peak_velocity_mm_d, ?),
+                            tangent_deg = MAX(tangent_deg, ?),
+                            effective_rain_mm = MAX(effective_rain_mm, ?),
+                            ms_surge_ratio = MAX(ms_surge_ratio, ?),
+                            siren_triggered = MAX(siren_triggered, ?)
+                        WHERE id = ?
+                        """,
+                        (
+                            use_lvl,
+                            float(alert["peak_disp_mm"]),
+                            float(alert["peak_velocity_mm_d"]),
+                            float(alert["tangent_deg"]),
+                            float(alert["effective_rain_mm"]),
+                            float(alert.get("ms_surge_ratio", 0.0)),
+                            int(alert.get("siren_triggered", 1)),
+                            existing["id"],
+                        ),
+                    )
+                else:
+                    # Merge/reactivate previous demo bulletin for the same station to avoid duplicate test clutter
+                    re_no = f"XFKD-2026-{new_lvl[:3]}-{int(existing['id']):03d}"
+                    self._conn.execute(
+                        """
+                        UPDATE alert_bulletins
+                        SET bulletin_no = ?,
+                            mechanism_type = ?,
+                            alarm_level = ?,
+                            trigger_epoch = ?,
+                            peak_disp_mm = ?,
+                            peak_velocity_mm_d = ?,
+                            tangent_deg = ?,
+                            effective_rain_mm = ?,
+                            ms_surge_ratio = ?,
+                            siren_triggered = ?,
+                            status = 'PENDING_REVIEW',
+                            verified_epoch = 0.0,
+                            sla_elapsed_sec = 0
+                        WHERE id = ?
+                        """,
+                        (
+                            re_no,
+                            str(alert["mechanism_type"]),
+                            new_lvl,
+                            float(alert["trigger_epoch"]),
+                            float(alert["peak_disp_mm"]),
+                            float(alert["peak_velocity_mm_d"]),
+                            float(alert["tangent_deg"]),
+                            float(alert["effective_rain_mm"]),
+                            float(alert.get("ms_surge_ratio", 0.0)),
+                            int(alert.get("siren_triggered", 1)),
+                            existing["id"],
+                        ),
+                    )
                 self._conn.commit()
                 row = self._conn.execute("SELECT * FROM alert_bulletins WHERE id = ?", (existing["id"],)).fetchone()
                 return dict(row)
