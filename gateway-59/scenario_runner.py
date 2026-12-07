@@ -863,7 +863,14 @@ class MineShieldCoreOrchestrator:
 
     def _latest_disp(self, point_id: str, fallback: float = 20.0) -> float:
         pts = {p["point_id"]: p for p in self.store.get_latest_per_point(role="mine")}
-        return float(pts[point_id]["akf_disp_mm"]) if point_id in pts else fallback
+        if point_id not in pts:
+            return fallback
+        row = pts[point_id]
+        val = float(row["akf_disp_mm"])
+        # Ignore 2000mm open-circuit wire-break sentinel values when chaining another scenario
+        if int(row.get("wire_break") or 0) != 0 or val >= 1500.0:
+            return fallback
+        return val
 
     # ==================== 4 Live Streaming Scenarios ====================
     async def play_scenario(self, scenario_name: str, step_delay_s: float = 0.14) -> Dict[str, object]:
@@ -1046,13 +1053,21 @@ class MineShieldCoreOrchestrator:
         self.soil_engines["L1GP02"] = SoilDumpWarningEngine(
             SoilDumpModelConfig(v_min_mm_d=52.0, min_activation_disp_mm=10.0, vel_red_backstop_mm_d=750.0)
         )
+        self.soil_engines["L1LF03"] = SoilDumpWarningEngine(
+            SoilDumpModelConfig(v_min_mm_d=1.0, min_activation_disp_mm=10.0, vel_red_backstop_mm_d=500.0)
+        )
+        self.soil_engines["L1LF01"] = SoilDumpWarningEngine(
+            SoilDumpModelConfig(v_min_mm_d=1.0, min_activation_disp_mm=10.0, vel_red_backstop_mm_d=500.0)
+        )
         base_lf04 = 22.50
         base_gp02 = 19.50
-        base_lf03 = self._latest_disp("L1LF03", 11.8)
-        base_lf01 = self._latest_disp("L1LF01", 8.5)
+        base_lf03 = 11.80
+        base_lf01 = 8.50
 
         self.soil_engines["L1LF04"].step(epoch_s=ep, disp_mm=base_lf04, rain_1h_mm=4.0, daily_rain_history_mm=[12.0, 6.0])
         self.soil_engines["L1GP02"].step(epoch_s=ep, disp_mm=base_gp02, rain_1h_mm=4.0, daily_rain_history_mm=[12.0, 6.0])
+        self.soil_engines["L1LF03"].step(epoch_s=ep, disp_mm=base_lf03, rain_1h_mm=4.0, daily_rain_history_mm=[12.0, 6.0])
+        self.soil_engines["L1LF01"].step(epoch_s=ep, disp_mm=base_lf01, rain_1h_mm=4.0, daily_rain_history_mm=[12.0, 6.0])
         self.daily_rain_history_mm = [38.0, 22.0, 14.0, 6.0, 0.0, 0.0, 0.0]  # Re > 55 mm!
 
         # 22 smooth uniform-dt convex-bounded stages (22 x 0.90s = 19.8s total playback, ZERO Holt dt-overshoot!)
