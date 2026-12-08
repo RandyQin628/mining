@@ -1,6 +1,13 @@
 /**
  * @file gw_gnss_akf.h
- * @brief Layer-2 Gateway Hampel-MAD Outlier Gate (W=11..15) + Maneuver-Adaptive Kalman Filter (AKF)
+ * @brief V2.0 Layer-2 Gateway 2-State Continuous-Time IGG-III Robust Adaptive Kalman Filter (CT-IGG3-AKF)
+ *
+ * Hard Constraints:
+ *   - Strictly 2-state Constant-Velocity [s (mm), v (mm/s)] in V2.0 (avoids dt^5/20 white-jerk explosion at dt=1800s)
+ *   - Cadence-normalized quiescent Q(dt) across 1800s <-> 10s (180x variable sampling)
+ *   - IGG-III three-segment equivalent weight (k0=2.0, k1=4.5) with tight S_ref pre-gate
+ *   - Reserved V2.5 Bounded Singer-OU Dual-Model IMM-KF fields inside struct
+ *   - Compile-time size lock: sizeof(gw_gnss_akf_t) <= 512 bytes (100% ABI compatible with AkfCtxC)
  */
 
 #ifndef XF_GW_GNSS_AKF_H
@@ -18,19 +25,11 @@ extern "C" {
 #define GW_HAMPEL_MAX_WIN       15U
 #define GW_INNOV_HIST_LEN       4U
 
-typedef struct {
-    /* Stage 1: Hampel-MAD configuration & raw ring buffer */
-    uint8_t  win_size;                      /* Odd integer in [11 .. 15] */
-    uint8_t  sample_count;
-    uint8_t  write_pos;
-    double   raw_ring[GW_HAMPEL_MAX_WIN];
-    double   prev_raw_mm;
-    uint8_t  monotonic_raw_steps;           /* Counts strictly monotonic raw steps to distinguish ramp vs glitch */
-    double   hampel_nsigma;                 /* Default 3.5 */
-    double   sigma_floor_mm;                /* Minimum scale floor (mm) */
+#define GW_IGG3_DEFAULT_K0      2.0
+#define GW_IGG3_DEFAULT_K1      4.5
 
-    /* Stage 2: 2-State Constant-Velocity Adaptive Kalman Filter [s (mm), v (mm/s)] */
-    bool     kf_initialized;
+typedef struct {
+    /* 2-State Continuous-Time Constant-Velocity KF [s (mm), v (mm/s)] */
     double   x_pos_mm;
     double   x_vel_mm_s;
     double   P00, P01, P10, P11;
@@ -38,16 +37,35 @@ typedef struct {
     double   r_meas_var_mm2;
     double   current_alpha_q;
 
-    /* Bar-Shalom sliding 4-step gated innovation window for rapid maneuver detection */
+    /* IGG-III robust equivalent-weight parameters */
+    double   igg3_k0;
+    double   igg3_k1;
+
+    /* Gated innovation maneuver detector (4-step sliding sum + consecutive same-sign counter) */
     double   innov_hist[GW_INNOV_HIST_LEN];
+
+    /* Reserved V2.5 Bounded Singer-OU Dual-Model IMM-KF interface fields */
+    double   imm_mu_cv;
+    double   imm_mu_singer;
+    double   singer_accel_mm_s2;
+    double   singer_tau_s;
+
+    /* Counters & flags */
+    uint32_t total_outliers_rejected;
+    uint8_t  win_size;                      /* Retained for API parity with legacy callers */
     uint8_t  innov_idx;
     uint8_t  innov_count;
-    uint32_t total_outliers_rejected;
+    int8_t   consec_sign;                   /* +1 / -1 sign of consecutive medium innovations */
+    uint8_t  consec_med;                    /* Count of consecutive same-sign medium innovations */
+    bool     kf_initialized;
 } gw_gnss_akf_t;
+
+/* Compile-time ABI guard: MUST fit inside 512-byte AkfCtxC buffers in Stage 1/2 harnesses */
+typedef char gw_static_assert_akf_ctx_le_512[(sizeof(gw_gnss_akf_t) <= 512U) ? 1 : -1];
 
 typedef struct {
     double raw_pos_mm;
-    double hampel_pos_mm;
+    double hampel_pos_mm;                   /* V2.0: IGG-III equivalent gated position (pred + w*r) */
     double akf_pos_mm;
     double akf_vel_mm_d;
     double alpha_q;

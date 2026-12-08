@@ -71,6 +71,11 @@ class MqttSwitchRequest(BaseModel):
     profile_name: str
 
 
+class StationMaskRequest(BaseModel):
+    point_id: str
+    masked: bool
+
+
 class UnsealVerifyRequest(BaseModel):
     envelope: Dict[str, object]
 
@@ -258,6 +263,7 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
         stations = []
         for pid, meta in STATION_CATALOG.items():
             merged = dict(meta)
+            merged["masked"] = bool(core.spatial_fusion.nodes[pid].masked) if pid in core.spatial_fusion.nodes else False
             tel = latest_by_id.get(pid)
             if tel:
                 merged["latest"] = tel
@@ -285,6 +291,7 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
             },
             "role": role,
             "stations": stations,
+            "spatial_fusion": core.evaluate_spatial_fusion(latest_by_id),
             "blast_veto_count": store.get_blast_count(),
             "blast_events": store.get_blast_events(limit=20),
             "alerts": store.get_alerts(limit=20),
@@ -430,6 +437,15 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc))
         await ws_hub.broadcast({"type": "mqtt_switched", "profile": req.profile_name})
         return st
+
+    @app.post("/api/config/station-mask")
+    async def api_post_station_mask(req: StationMaskRequest) -> Dict[str, object]:
+        try:
+            res = core.set_station_masked(req.point_id, req.masked)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        await ws_hub.broadcast({"type": "station_mask_updated", **res})
+        return res
 
     @app.get("/api/ka59/latest-packets")
     async def api_ka59_latest_packets(limit: int = Query(default=15, ge=1, le=50)) -> Dict[str, object]:

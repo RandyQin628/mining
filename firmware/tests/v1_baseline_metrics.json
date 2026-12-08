@@ -1,0 +1,65 @@
+{
+  "seed": 20261208,
+  "compiled_c_sources": [
+    "lora_frame_protocol.c",
+    "blast_filter_mcu.c",
+    "adaptive_fsm.c",
+    "gw_blast_correlator.c",
+    "gw_flash_spooler.c",
+    "gw_gnss_akf.c"
+  ],
+  "capabilities": {
+    "node_rfft256": false,
+    "node_median5": false,
+    "gw_thermal_rls": false,
+    "gw_correlator_rx_v2": false,
+    "cloud_c1_3d_vector": false,
+    "cloud_c2_f0_dual_track": false,
+    "cloud_spatial_fusion": false
+  },
+  "scenarios": {
+    "B1_akf_180x_multipath": {
+      "outlier_rmse_mm": 2.511,
+      "overall_rmse_mm": 0.4695,
+      "lag_500mm_d_s": 0.0
+    },
+    "B2_rls_creep_thermal": {
+      "rls_enabled": false,
+      "raw_thermal_rmse_mm": 0.7501,
+      "comp_thermal_rmse_mm": 0.7501,
+      "thermal_suppression_pct": 0.0,
+      "accel_end_bias_mm": 1.0404
+    },
+    "B3_blast_txdelay_cusum": {
+      "gw_rx_v2_enabled": false,
+      "blast_veto_rate_pct": 0.0,
+      "benign_step_false_orange_red": 4,
+      "reactivation_detect_min": 999.0
+    },
+    "B4_node_rfft_truck": {
+      "node_rfft256_enabled": false,
+      "dual_mode_f0_mae_hz": 6.45,
+      "noisy_f0_polluted_count": 10,
+      "haul_truck_false_escalations": 20
+    },
+    "B5_c1_dump_3d_vector": {
+      "c1_3d_vector_enabled": false,
+      "consolidation_false_orange_red": 78,
+      "basal_shear_detected": true
+    },
+    "B6_c2_karst_f0_bypass": {
+      "c2_f0_dual_track_enabled": false,
+      "night_cooling_false_alarms": 0,
+      "slow_f0_degradation_yellow": false,
+      "brittle_bypass_fast_alarm": false
+    },
+    "B7_siren_ooo_spatial_legal": {
+      "spatial_fusion_enabled": false,
+      "isolated_spike_false_evac": 1,
+      "masked_zone_false_evac": 1,
+      "critical_siren_missed": 0,
+      "out_of_order_vel_err_mm_d": 35.5983,
+      "legal_leak_count": 0
+    }
+  }
+}

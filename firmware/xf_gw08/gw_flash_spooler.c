@@ -174,12 +174,13 @@ size_t gw_format_ka59_json(const char *mine_code,
     uint8_t fsm_st     = (uint8_t)(f->state_flags & 0x07U);
     bool    wire_brk   = ((f->state_flags & (1U << 3)) != 0U);
     bool    step_comp  = ((f->ext_flags & XF_EXT_FLAG_BLAST_STEP_COMP) != 0U);
+    bool    env_sag    = ((f->ext_flags & XF_EXT_FLAG_ENV_SAG_SUSPECT) != 0U);
 
     double crack_mm = (double)f->crack_0p01mm / 100.0;
     double vel_mm_d = (double)f->vel_0p1mm_d  / 10.0;
     double tilt_x   = (double)f->tilt_x_0p01deg / 100.0;
     double tilt_y   = (double)f->tilt_y_0p01deg / 100.0;
-    double dom_hz   = (double)f->dom_freq_0p5hz * 0.5;
+    double dom_hz   = (double)xf_decode_dom_freq_hz(f);
     double vbat_v   = (double)f->vbat_0p1v / 10.0;
     int    decay_v  = (f->decay_ratio_pct == XF_DECAY_RATIO_NA) ? -1 : (int)f->decay_ratio_pct;
 
@@ -203,6 +204,7 @@ size_t gw_format_ka59_json(const char *mine_code,
         "\"decay_ratio_pct\":%d,"
         "\"ms_event_cnt\":%u,"
         "\"blast_step_compensated\":%s,"
+        "\"env_sag_suspect\":%s,"
         "\"alarm_level\":\"%s\","
         "\"wire_break\":%s,"
         "\"fsm_tier\":%u,"
@@ -225,6 +227,7 @@ size_t gw_format_ka59_json(const char *mine_code,
         decay_v,
         (unsigned)f->ms_event_cnt,
         step_comp ? "true" : "false",
+        env_sag ? "true" : "false",
         map_warn_to_ka59_str(warn_lvl),
         wire_brk ? "true" : "false",
         (unsigned)fsm_st,

@@ -43,8 +43,9 @@ e:/mining/
 │   ├── 03-硬件与嵌入式工程规格书.md            # 大行程裂缝/微动一体机 + 边缘变频网关规格、BOM 估算与状态机
 │   ├── 04-矿安综59号文联网协议适配规范.md      # 矿监局59号文 + 自然资源DZ/T 0450/0442 双规联网设计
 │   ├── 05-商业化与安责险切入执行手册.md        # AQ 9010.4 险企切入方案、川黔煤矿打法、回款纪律与6个月排期
-│   └── 06-既有资产审计与双标融合台账.md        # 简历能力映射、三大煤矿实证、专利真实状态与旧PPT逐页勘误表
-├── algorithms/                                # 核心算法引擎（第一道爆破去噪防线 + 第二道双机理过程预警防线）
+│   ├── 06-既有资产审计与双标融合台账.md        # 简历能力映射、三大煤矿实证、专利真实状态与旧PPT逐页勘误表
+│   └── 07-端边云三层V2算法冻结选型规格书.md    # 端-边-云三层 V2.0 冻结算法选型、19 项红线指标与 V2.5 演进路线
+├── algorithms/                                # Layer-3 云端纯标准库引擎（C1 土岩/排土场、C2 喀斯特三因子、坡面拓扑融合）
 ├── hardware/                                  # 【硬件工程包】BOM选型CSV、STM32逐脚定义、双腔磁耦合机械图规范与CMA送检SOP
 │   ├── 01-元器件精准选型与量产BOM清单.md         # 精确工业料号与国产替代（一体机量产BOM ¥880 / 网关 ¥931）
 │   ├── bom_xf_cm500_v1.csv                    # 嘉立创SMT/立创商城可直接导入核价的BOM表
@@ -52,15 +53,19 @@ e:/mining/
 │   ├── 03-XF-CM500机械结构与防拉断快装设计任务书.md
 │   ├── 04-XF-GW08边缘网关硬件架构与接口定义书.md
 │   └── 05-首轮10套工程样机打样测试与CMA送检SOP.md
-├── firmware/                                  # 【嵌入式C99固件】32B合规LoRa协议、10Hz爆破滤波定性器、变频状态机与HIL测试
-├── gateway-59/                                # 矿安综〔2023〕59号标准数据转发微服务规范与接口定义
-├── web-console/                               # “险峰-矿盾”极简四页 SaaS 预警工作台原型与交互规范
+├── firmware/                                  # 【嵌入式C99固件】36B V1.1零扩字节V2.0合规LoRa协议（SF7-SF10硬锁）、256点RFFT+STA/LTA抗爆破/重卡分流、CT-IGG3-AKF+Diff-RLS与HIL测试
+├── gateway-59/                                # 矿安综〔2023〕59号标准数据转发微服务、本地 SQLite 审计与 4 剧本沙盒
+├── web-console/                               # “险峰-矿盾”极简四页零外链内网 SaaS 预警工作台
+├── run_mineshield.py                          # 一键启动工作台与 59 号文服务（http://127.0.0.1:8080）
 └── templates/                                 # 开箱即用的商务与交付物模板（靶区体检报告、险情快报、免责切分条款）
 ```
 
 ---
 
-## 四、下一步协作入口
+## 四、快速启动与全栈自动化回归验证
 
-- **导入既有资料**：将原“险峰守望”商业计划书 PDF、专利清单或贵州盘江恒普煤业等历史监测数据放入 [incoming/](file:///e:/mining/incoming/README.md) 对应子目录，即可自动启动 BP 数据纠偏审计与真实滑坡曲线回放标定。
-- **分模块研发推进**：查阅 [docs/01-全栈产品需求文档-PRD.md](file:///e:/mining/docs/01-全栈产品需求文档-PRD.md) 与 [docs/02-系统技术架构与数据流设计.md](file:///e:/mining/docs/02-系统技术架构与数据流设计.md)，按 6 个月 MVP 里程碑逐模块编写代码或硬件工程文件。
+- **一键启动本地内网四页工作台**：`e:\mining\.venv\Scripts\python.exe e:\mining\run_mineshield.py`（默认监听 `http://127.0.0.1:8080`，支持 100% 断网内网运行）。
+- **端-边-云 V2.0 七大对抗剧本 19 项量化红线回测**：`e:\mining\.venv\Scripts\python.exe e:\mining\firmware\tests\run_v2_benchmark_harness.py --enforce-v2-gates`
+- **Stage 1 原生 C99 动态库与四剧本验证**：`e:\mining\.venv\Scripts\python.exe e:\mining\firmware\tests\run_stage1_full_suite.py`
+- **Stage 2 Web 控制台与双规法务隔离端到端回归**：`e:\mining\.venv\Scripts\python.exe e:\mining\firmware\tests\test_stage2_e2e.py`
+- **导入既有资料与规范总览**：查阅 [docs/07-端边云三层V2算法冻结选型规格书.md](file:///e:/mining/docs/07-%E7%AB%AF%E8%BE%B9%E4%BA%91%E4%B8%89%E5%B1%82V2%E7%AE%97%E6%B3%95%E5%86%BB%E7%BB%93%E9%80%89%E5%9E%8B%E8%A7%84%E6%A0%BC%E4%B9%A6.md) 与 [incoming/](file:///e:/mining/incoming/README.md)。

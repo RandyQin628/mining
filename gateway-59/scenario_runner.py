@@ -32,6 +32,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from algorithms.karst_brittle_warning import KarstBrittleConfig, KarstBrittleWarningEngine
+from algorithms.slope_spatial_fusion import SlopeSpatialFusionEngine
 from algorithms.soil_dump_warning import SoilDumpModelConfig, SoilDumpWarningEngine
 from audit_store import ComplianceAuditStore
 from crypto_ka59 import (
@@ -140,6 +141,7 @@ def ensure_native_c99_dll() -> Path:
         str(ROOT_DIR / "firmware" / "xf_gw08" / "gw_blast_correlator.c"),
         str(ROOT_DIR / "firmware" / "xf_gw08" / "gw_flash_spooler.c"),
         str(ROOT_DIR / "firmware" / "xf_gw08" / "gw_gnss_akf.c"),
+        str(ROOT_DIR / "firmware" / "xf_gw08" / "gw_thermal_rls.c"),
     ]
     env = os.environ.copy()
     if Path(gcc_bin).exists():
@@ -174,6 +176,9 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "elev_m": 1688.5,
         "solar_w": 10,
         "battery_ah": 12.0,
+        "slope_zone": "CROWN",
+        "consequence": "HIGH",
+        "main_slip_axis": True,
         "desc": "跨后缘主拉张裂缝（基岩端固定0.00°，钢丝绳横跨滑体）",
     },
     "L1GP02": {
@@ -192,6 +197,9 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "elev_m": 1656.0,
         "solar_w": 60,
         "battery_ah": 38.0,
+        "slope_zone": "MID",
+        "consequence": "HIGH",
+        "main_slip_axis": True,
         "desc": "网关eFuse智能按需唤醒 + Hampel(W=15)+AKF抗多路径滤波",
     },
     "L1LF01": {
@@ -210,6 +218,9 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "elev_m": 1679.2,
         "solar_w": 10,
         "battery_ah": 12.0,
+        "slope_zone": "FLANK",
+        "consequence": "MEDIUM",
+        "main_slip_axis": False,
         "desc": "西翼次级裂缝监测（支持动物咬断/施工误碰断线静默识别）",
     },
     "L1LF02": {
@@ -228,6 +239,9 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "elev_m": 1704.0,
         "solar_w": 15,
         "battery_ah": 16.0,
+        "slope_zone": "CROWN",
+        "consequence": "HIGH",
+        "main_slip_axis": False,
         "desc": "喀斯特硬岩帽檐（C2锁固段微破裂群ms_event_cnt + 微张开双因子模型）",
     },
     "L1LF03": {
@@ -246,6 +260,9 @@ STATION_CATALOG: Dict[str, Dict[str, object]] = {
         "elev_m": 1624.5,
         "solar_w": 10,
         "battery_ah": 12.0,
+        "slope_zone": "TOE",
+        "consequence": "HIGH",
+        "main_slip_axis": True,
         "desc": "正对坡脚工业广场办公区（直连网关DO本地120dB声光报警器）",
     },
     "L3YL01": {
@@ -407,6 +424,16 @@ class MineShieldCoreOrchestrator:
             for pid, m in STATION_CATALOG.items()
             if m["monitor_type"] == "KARST_BRITTLE"
         }
+        self.spatial_fusion = SlopeSpatialFusionEngine()
+        for pid, m in STATION_CATALOG.items():
+            if m["monitor_type"] != "RAINFALL":
+                self.spatial_fusion.register_node(
+                    node_id=pid,
+                    zone=str(m.get("slope_zone", "MID")),
+                    consequence=str(m.get("consequence", "HIGH")),
+                    masked=False,
+                    main_slip_axis=bool(m.get("main_slip_axis", True)),
+                )
         self.last_tier_by_point: Dict[str, int] = {pid: 1800 for pid in STATION_CATALOG}
         self.siren_active = False
         self.siren_reason = ""
@@ -466,6 +493,37 @@ class MineShieldCoreOrchestrator:
         updated = self.store.update_blast_schedules(schedules)
         self._sync_blast_windows_to_c99()
         return updated
+
+    def set_station_masked(self, point_id: str, masked: bool) -> Dict[str, object]:
+        if point_id not in STATION_CATALOG:
+            raise KeyError(f"Unknown station {point_id}")
+        self.spatial_fusion.set_node_masked(point_id, bool(masked))
+        return {"point_id": point_id, "masked": bool(masked)}
+
+    def evaluate_spatial_fusion(self, latest_by_id: Dict[str, Dict[str, object]]) -> Dict[str, object]:
+        obs_map: Dict[str, Dict[str, object]] = {}
+        for pid, meta in STATION_CATALOG.items():
+            if meta["monitor_type"] == "RAINFALL":
+                continue
+            row = latest_by_id.get(pid)
+            if not row:
+                continue
+            lvl = str(row.get("alarm_level", "NORMAL")).upper()
+            wb = bool(int(row.get("wire_break", 0)))
+            obs_map[pid] = {
+                "alarm_level": lvl,
+                "velocity_mm_d": float(row.get("velocity_mm_d", 0.0)),
+                "monitor_type": str(meta["monitor_type"]),
+                "wire_break": wb,
+                "collapse_wire_snap": wb and lvl == "RED",
+                "karst_3factor_bypass": (
+                    meta["monitor_type"] == "KARST_BRITTLE"
+                    and lvl in ("ORANGE", "RED")
+                    and float(row.get("ms_surge_ratio", 0.0)) >= 5.0
+                ),
+            }
+        rain_active = self.current_rain_1h_mm >= 10.0
+        return self.spatial_fusion.evaluate(obs_map, rain_active=rain_active).to_mine_public_dict()
 
     def _next_msg_id(self) -> int:
         self._msg_seq += 1
@@ -563,12 +621,15 @@ class MineShieldCoreOrchestrator:
         elif mtype == "KARST_BRITTLE":
             k_eng = self.karst_engines[point_id]
             est_vel = float(payload.get("velocity_hint_mm_d", 0.5))
+            raw_f0 = payload.get("dom_freq_hz")
+            dom_freq_hz = float(raw_f0) if raw_f0 is not None else None
             k_res = k_eng.step(
                 epoch_s=collect_epoch,
                 crack_disp_mm=akf_disp_mm - blast_step_mm,
                 crack_vel_mm_d=est_vel,
                 ms_event_cnt=ms_event_cnt,
                 is_confirmed_blast=is_confirmed_blast,
+                dom_freq_hz=dom_freq_hz,
             )
             net_disp_mm = k_res.net_opening_mm
             velocity_mm_d = k_res.crack_vel_mm_d
@@ -579,19 +640,44 @@ class MineShieldCoreOrchestrator:
             r_e = sum((0.8**k) * r for k, r in enumerate(self.daily_rain_history_mm[:7]))
             tangent_deg = math.degrees(math.atan(max(0.0, velocity_mm_d) / 1.5))
             trigger_reason = k_res.trigger_reason
+            k_exp = k_res.to_expert_review_dict().get("expert_karst_diag", {})
             expert_1v_diag = {
                 "model": "C2_KARST_MS_COUPLED",
                 "bg_ms_rate": round(k_res.bg_ms_rate, 2),
                 "ms_surge_ratio": round(k_res.ms_surge_ratio, 2),
+                "dom_freq_hz": round(k_res.dom_freq_hz, 2) if k_res.dom_freq_hz is not None else None,
+                "f0_baseline_hz": round(k_res.f0_baseline_hz, 2) if k_res.f0_baseline_hz is not None else None,
+                "f0_drop_pct": round(k_res.f0_drop_pct, 2),
+                "f0_sustained_hours": round(k_res.f0_sustained_hours, 2),
+                "multifactor_bypass_active": k_res.multifactor_bypass_active,
+                **(k_exp if isinstance(k_exp, dict) else {}),
             }
         else:
             s_eng = self.soil_engines[point_id]
+            gnss_3d = None
+            raw_vec = payload.get("gnss_3d_disp_mm")
+            if isinstance(raw_vec, (list, tuple)) and len(raw_vec) == 3:
+                gnss_3d = (float(raw_vec[0]), float(raw_vec[1]), float(raw_vec[2]))
+            elif (
+                payload.get("delta_e_mm") is not None
+                and payload.get("delta_n_mm") is not None
+                and (payload.get("delta_z_mm") is not None or payload.get("delta_u_mm") is not None)
+            ):
+                dz_raw = payload.get("delta_z_mm", payload.get("delta_u_mm"))
+                gnss_3d = (float(payload["delta_e_mm"]), float(payload["delta_n_mm"]), float(dz_raw))
+            toe_uplift = (
+                float(payload["toe_uplift_mm"])
+                if payload.get("toe_uplift_mm") is not None
+                else (gnss_3d[2] if (gnss_3d is not None and meta.get("slope_zone") == "TOE") else None)
+            )
             s_res = s_eng.step(
                 epoch_s=collect_epoch,
                 disp_mm=akf_disp_mm,
                 rain_1h_mm=rain_1h_mm,
                 daily_rain_history_mm=self.daily_rain_history_mm,
                 blast_step_offset_mm=blast_step_mm,
+                gnss_3d_disp_mm=gnss_3d,
+                toe_uplift_mm=toe_uplift,
             )
             net_disp_mm = s_res.net_disp_mm
             velocity_mm_d = s_res.smoothed_vel_mm_d

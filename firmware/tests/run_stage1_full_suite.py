@@ -54,6 +54,7 @@ def build_native_c99_dll() -> Path:
         str(ROOT_DIR / "firmware" / "xf_gw08" / "gw_blast_correlator.c"),
         str(ROOT_DIR / "firmware" / "xf_gw08" / "gw_flash_spooler.c"),
         str(ROOT_DIR / "firmware" / "xf_gw08" / "gw_gnss_akf.c"),
+        str(ROOT_DIR / "firmware" / "xf_gw08" / "gw_thermal_rls.c"),
     ]
     cmd = [
         gcc_bin,

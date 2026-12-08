@@ -59,6 +59,90 @@ bool xf_validate_rf_compliance(uint32_t freq_hz, int8_t tx_power_dbm, uint16_t a
     return true;
 }
 
+uint32_t xf_calc_lora_airtime_ms(uint8_t sf,
+                                 uint32_t bw_hz,
+                                 uint8_t cr_idx,
+                                 uint16_t preamble_syms,
+                                 uint8_t payload_len) {
+    if (sf < 5U || sf > 12U || bw_hz < 7800UL || bw_hz > 500000UL || cr_idx < 1U || cr_idx > 4U) {
+        return 0xFFFFFFFFUL;
+    }
+    uint64_t sym_count_pow = (uint64_t)1ULL << sf;
+    uint64_t t_sym_us      = (sym_count_pow * 1000000ULL) / (uint64_t)bw_hz;
+    uint32_t de            = (t_sym_us >= 16000ULL) ? 1U : 0U;
+
+    /* Semtech SX126x Eq: explicit header (IH=0), CRC on (CRC=1) */
+    int32_t num = 8 * (int32_t)payload_len - 4 * (int32_t)sf + 28 + 16;
+    int32_t den = 4 * ((int32_t)sf - 2 * (int32_t)de);
+    uint32_t blocks = (num > 0 && den > 0) ? (uint32_t)((num + den - 1) / den) : 0U;
+    uint32_t n_payload = 8U + blocks * ((uint32_t)cr_idx + 4U);
+
+    /* Total symbols = preamble_syms + 4.25 + n_payload => quarter-symbols = 4*(pre+pay) + 17 */
+    uint64_t total_qsyms = 4ULL * ((uint64_t)preamble_syms + (uint64_t)n_payload) + 17ULL;
+    uint64_t denom_bw4   = 4ULL * (uint64_t)bw_hz;
+    uint64_t airtime_us  = (total_qsyms * sym_count_pow * 1000000ULL + (denom_bw4 - 1ULL)) / denom_bw4;
+    return (uint32_t)((airtime_us + 999ULL) / 1000ULL);
+}
+
+bool xf_validate_lora_rf_params(uint32_t freq_hz,
+                                int8_t tx_power_dbm,
+                                uint8_t sf,
+                                uint32_t bw_hz,
+                                uint8_t payload_len) {
+    if (sf < XF_LORA_SF_MIN || sf > 12U) {
+        return false;
+    }
+    /* Hard lock: BW <= 125 kHz permits only SF7..SF10 (SF11=988ms > 850ms cap, SF12=1975ms illegal) */
+    if (bw_hz <= XF_LORA_DEFAULT_BW_HZ && sf > XF_LORA_SF_MAX_BW125) {
+        return false;
+    }
+    uint32_t toa_ms = xf_calc_lora_airtime_ms(
+        sf, bw_hz, XF_LORA_DEFAULT_CR_IDX, XF_LORA_DEFAULT_PREAMBLE, payload_len);
+    if (toa_ms > 65535UL) {
+        return false;
+    }
+    return xf_validate_rf_compliance(freq_hz, tx_power_dbm, (uint16_t)toa_ms);
+}
+
+uint8_t xf_encode_dom_freq_byte(float freq_hz, bool use_0p1hz_scale) {
+    if (!(freq_hz > 0.0f)) {
+        return XF_DOM_FREQ_INVALID_BYTE;
+    }
+    float scale = use_0p1hz_scale ? 10.0f : 2.0f;
+    float scaled = freq_hz * scale + 0.5f;
+    if (scaled < 1.0f) {
+        return 1U;
+    }
+    if (scaled >= 255.0f) {
+        return 255U;
+    }
+    return (uint8_t)scaled;
+}
+
+float xf_decode_dom_freq_hz(const xf_lora_uplink_frame_t *frame) {
+    if (frame == NULL || frame->dom_freq_0p5hz == XF_DOM_FREQ_INVALID_BYTE) {
+        return 0.0f;
+    }
+    if ((frame->ext_flags & XF_EXT_FLAG_FREQ_0P1HZ) != 0U) {
+        return (float)frame->dom_freq_0p5hz * 0.1f;
+    }
+    return (float)frame->dom_freq_0p5hz * 0.5f;
+}
+
+bool xf_extract_rel_tx_delay_ms(const xf_lora_uplink_frame_t *frame, uint32_t *out_delay_ms) {
+    if (frame == NULL || out_delay_ms == NULL) {
+        return false;
+    }
+    if ((frame->ext_flags & XF_EXT_FLAG_REL_TX_DELAY) == 0U) {
+        return false;
+    }
+    if (frame->trigger_ms_of_day > XF_REL_TX_DELAY_MAX_MS) {
+        return false;
+    }
+    *out_delay_ms = frame->trigger_ms_of_day;
+    return true;
+}
+
 void xf_encode_uplink_le36(const xf_lora_uplink_frame_t *src, uint8_t out_wire[XF_UPLINK_FRAME_SIZE]) {
     if (src == NULL || out_wire == NULL) {
         return;

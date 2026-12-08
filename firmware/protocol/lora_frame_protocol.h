@@ -32,12 +32,19 @@ extern "C" {
 #define XF_LORA_MAX_TX_POWER_DBM    17           /* Hard cap: 17 dBm == 50 mW e.r.p. */
 #define XF_LORA_MAX_AIRTIME_MS      850U         /* Safety margin under 1000 ms statutory limit */
 #define XF_LORA_LBT_RSSI_TH_DBM     (-85)        /* DZ/T 0450 Sec 7.2.2.2.3 LBT sense threshold */
+#define XF_LORA_SF_MIN              7U           /* Minimum LoRa spreading factor */
+#define XF_LORA_SF_MAX_BW125        10U          /* Hard cap at BW=125kHz: SF10=494ms; SF11(988ms)/SF12(1975ms) banned */
+#define XF_LORA_DEFAULT_BW_HZ       125000UL     /* Default 125 kHz channel bandwidth */
+#define XF_LORA_DEFAULT_CR_IDX      1U           /* Coding Rate 4/5 (cr_idx=1..4 => 4/5..4/8) */
+#define XF_LORA_DEFAULT_PREAMBLE    8U           /* Standard 8-symbol preamble */
 
 #define XF_FRAME_MAGIC              0x4658U      /* Little-endian 'X' (0x58), 'F' (0x46) */
 #define XF_PROTO_VERSION            0x11U        /* V1.1 Frozen 36-Byte Contract */
 #define XF_UPLINK_FRAME_SIZE        36U          /* Fixed 36-byte little-endian air frame */
 
 #define XF_DECAY_RATIO_NA           0xFFU        /* Sentinel when no dynamic shock window occurred */
+#define XF_DOM_FREQ_INVALID_BYTE    0x00U        /* Sentinel: quiet-gating rejected ambient f0 refresh */
+#define XF_REL_TX_DELAY_MAX_MS      30000UL      /* Max valid local tx_delay_ms when XF_EXT_FLAG_REL_TX_DELAY=1 */
 
 /* ==================== Uplink Message Types ==================== */
 typedef enum {
@@ -62,9 +69,12 @@ typedef enum {
 
 /* ==================== `ext_flags` Bit Definitions (Byte [33]) ==================== */
 #define XF_EXT_FLAG_PRE_SNAP_CREEP      (1U << 0) /* 1 = Monotonic positive opening rate existed before wire snap */
-#define XF_EXT_FLAG_LOCAL_BLAST_HINT    (1U << 1) /* 1 = Node local 4s ZCR + decay_ratio >=80% matched blast hint */
+#define XF_EXT_FLAG_LOCAL_BLAST_HINT    (1U << 1) /* 1 = Node local 4s dynamic features matched blast hint */
 #define XF_EXT_FLAG_WIRED_RS485_SRC     (1U << 2) /* 1 = Originated from GW08 local isolated RS485 port */
 #define XF_EXT_FLAG_BLAST_STEP_COMP     (1U << 3) /* 1 = Gateway subtracted permanent blast step offset from vel */
+#define XF_EXT_FLAG_FREQ_0P1HZ          (1U << 4) /* 1 = Byte [26] encoded at 0.1 Hz step (0..25.5 Hz); 0 = 0.5 Hz */
+#define XF_EXT_FLAG_REL_TX_DELAY        (1U << 5) /* 1 = Bytes [8..11] carry relative tx_delay_ms (NOT UTC ms-of-day) */
+#define XF_EXT_FLAG_ENV_SAG_SUSPECT     (1U << 6) /* 1 = Diagnostic-only icing/wind catenary sag tag (NEVER mutes alarm) */
 
 /* ==================== 36-Byte Packed Little-Endian Uplink Binary Frame ==================== */
 #pragma pack(push, 1)
@@ -74,13 +84,13 @@ typedef struct {
     uint8_t  msg_type;              /* [3]      xf_msg_type_t */
     uint16_t node_id;               /* [4..5]   Node / channel address (1..65534, LE) */
     uint16_t seq_num;               /* [6..7]   Rolling frame sequence number (LE) */
-    uint32_t trigger_ms_of_day;     /* [8..11]  Milliseconds since UTC midnight (LE, +-10ms TCXO synced) */
+    uint32_t trigger_ms_of_day;     /* [8..11]  UTC ms-of-day (bit5=0) OR local relative tx_delay_ms (bit5=1) */
     int32_t  crack_0p01mm;          /* [12..15] Cumulative displacement in 0.01 mm (LE) */
     int32_t  vel_0p1mm_d;           /* [16..19] Deformation rate in 0.1 mm/day (LE) */
     int16_t  tilt_x_0p01deg;        /* [20..21] Pitch tilt in 0.01 deg (LE) */
     int16_t  tilt_y_0p01deg;        /* [22..23] Roll tilt in 0.01 deg (LE) */
     uint16_t pga_mg;                /* [24..25] Peak 3-axis dynamic acceleration in mg (LE) */
-    uint8_t  dom_freq_0p5hz;        /* [26]     Dominant freq / ZCR estimate in 0.5 Hz steps (0..127.5 Hz) */
+    uint8_t  dom_freq_0p5hz;        /* [26]     Dom freq: 0.5 Hz step (bit4=0) or 0.1 Hz step (bit4=1); 0=invalid */
     uint8_t  state_flags;           /* [27]     [2:0]=FSM(0..4), [3]=wire_snap, [4]=tamper, [7:5]=warn_lvl */
     uint8_t  vbat_0p1v;             /* [28]     Battery voltage in 0.1 V (e.g. 132 = 13.2V) */
     uint8_t  blast_reject_cnt;      /* [29]     Node cumulative suppressed blast count (mod 256) */
@@ -114,6 +124,40 @@ typedef struct {
 uint16_t xf_crc16_modbus(const uint8_t *data, size_t len);
 
 bool xf_validate_rf_compliance(uint32_t freq_hz, int8_t tx_power_dbm, uint16_t airtime_ms);
+
+/**
+ * @brief Exact integer-arithmetic Semtech SX126x LoRa Time-on-Air ceiling (ms)
+ *        (Explicit header, CRC enabled, automatic LDRO when T_sym >= 16 ms).
+ */
+uint32_t xf_calc_lora_airtime_ms(uint8_t sf,
+                                 uint32_t bw_hz,
+                                 uint8_t cr_idx,
+                                 uint16_t preamble_syms,
+                                 uint8_t payload_len);
+
+/**
+ * @brief Enforce MIIT No. 52 (2019) 470-510 MHz compliance + hard SF7-SF10 cap at BW=125 kHz
+ */
+bool xf_validate_lora_rf_params(uint32_t freq_hz,
+                                int8_t tx_power_dbm,
+                                uint8_t sf,
+                                uint32_t bw_hz,
+                                uint8_t payload_len);
+
+/**
+ * @brief Encode dominant frequency into 1-byte wire field (`0x00` reserved for quiet-gate invalid)
+ */
+uint8_t xf_encode_dom_freq_byte(float freq_hz, bool use_0p1hz_scale);
+
+/**
+ * @brief Decode dominant frequency (Hz) respecting `XF_EXT_FLAG_FREQ_0P1HZ` (returns 0.0f if invalid)
+ */
+float xf_decode_dom_freq_hz(const xf_lora_uplink_frame_t *frame);
+
+/**
+ * @brief Extract relative `tx_delay_ms` ONLY when `XF_EXT_FLAG_REL_TX_DELAY` is set and <= 30000 ms
+ */
+bool xf_extract_rel_tx_delay_ms(const xf_lora_uplink_frame_t *frame, uint32_t *out_delay_ms);
 
 /**
  * @brief Explicit endian-safe serializer into 36-byte little-endian wire buffer + CRC16

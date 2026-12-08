@@ -223,6 +223,17 @@ def run_e2e_suite() -> None:
             gp02_st = next(x for x in ov2["stations"] if x["point_id"] == "L1GP02")["latest"]
             assert gp02_st["alarm_level"] == "ORANGE" and abs(gp02_st["velocity_mm_d"] - 526.49) < 1.0
 
+            # Verify V2.0 SlopeSpatialFusion summary & Reutech Masked toggle in /api/overview (zero 1/v leak)
+            assert ov2["spatial_fusion"]["slope_alarm_level"] == "RED"
+            assert "expert_internal_1v_diag" not in str(ov2)
+            assert "est_hours_to_instability" not in str(ov2)
+            m_on = client2.post("/api/config/station-mask", json={"point_id": "L1LF01", "masked": True})
+            assert m_on.status_code == 200 and m_on.json()["masked"] is True
+            ov_masked = client2.get("/api/overview?role=mine").json()
+            assert "L1LF01" in ov_masked["spatial_fusion"]["archived_masked_ids"]
+            m_off = client2.post("/api/config/station-mask", json={"point_id": "L1LF01", "masked": False})
+            assert m_off.status_code == 200 and m_off.json()["masked"] is False
+
             # 10. All-Devices 2x3 Overview API Legal Firewall & Offline HD Satellite Asset Check
             all_mine = client2.get("/api/timeseries-all?role=mine&limit=30").json()
             all_exp = client2.get("/api/timeseries-all?role=expert&limit=30").json()
