@@ -23,7 +23,7 @@
     ▼
 [MQTT Broker: broker.emqx.io:1883]
     ├─ 上行 Topic: mineshield/dev_cdut_xfgw08_9c4e/uplink
-    └─ 下行 ACK : mineshield/dev_cdut_xfgw08_9c4e/downlink_ack
+    └─ 下行 ACK : mineshield/dev_cdut_xfgw08_9c4e/downlink/ack
     ▼
 [Windows PC: run_mineshield.py (开启 MQTT) -> http://127.0.0.1:8080 四页控制台实时联动 + 回发 cloud_ack]
 ```
@@ -51,7 +51,7 @@
 - **工作模式**：标准 MQTT 3.1.1 透传模式
 - **Broker 地址与端口**：`broker.emqx.io` / `1883`（无用户名密码，TLS 关）
 - **发布主题（Publish）**：`mineshield/dev_cdut_xfgw08_9c4e/uplink`（QoS 1）
-- **订阅主题（Subscribe）**：`mineshield/dev_cdut_xfgw08_9c4e/downlink_ack`（QoS 1）
+- **订阅主题（Subscribe）**：`mineshield/dev_cdut_xfgw08_9c4e/downlink/ack`（QoS 1）
 - **串口参数**：`115200 bps, 8N1`，保存并重启（`AT+REBT`）。
 
 ---
