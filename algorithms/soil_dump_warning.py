@@ -338,15 +338,58 @@ class SoilDumpWarningEngine:
         for kinematics, optional 3D GNSS vector `(dE, dN, dZ)` & `toe_uplift_mm` for waste-dump
         consolidation vs basal-shear discrimination, and automatic out-of-order replay sorting).
         """
-        rain_copy = list(daily_rain_history_mm) if daily_rain_history_mm is not None else []
+        ep_f = float(epoch_s)
+        d_f = float(disp_mm)
+        if not (math.isfinite(ep_f) and math.isfinite(d_f)):
+            safe_ep = self.prev_epoch_s if self.prev_epoch_s is not None else 0.0
+            safe_d = self.level_s if self.level_s is not None else 0.0
+            return SoilWarningResult(
+                epoch_s=safe_ep,
+                raw_disp_mm=safe_d,
+                net_disp_mm=max(0.0, safe_d - (self.initial_disp_mm or safe_d)),
+                smoothed_disp_mm=safe_d,
+                smoothed_vel_mm_d=self.trend_v_mm_d,
+                accel_mm_d2=0.0,
+                v_const_eff_mm_d=max(self.v_const_calibrated, self.cfg.v_min_mm_d),
+                tangent_angle_deg=0.0,
+                effective_rain_mm=0.0,
+                alarm_level="NORMAL",
+                sampling_tier_s=1800,
+                gated_by_min_disp=False,
+                trigger_reason="Rejected non-finite observation (NaN/Inf guard)",
+                _expert_internal_only={"inv_v_d_per_mm": None, "slope_1v": None, "r2": None},
+                vr_ratio=1.0,
+                kappa_rain=1.0,
+                vector_dip_deg=None,
+                deformation_regime="INVALID_NON_FINITE",
+                ooa_detected=self.ooa_epoch_s is not None,
+            )
+
+        r1h_f = float(rain_1h_mm)
+        if not math.isfinite(r1h_f) or r1h_f < 0.0:
+            r1h_f = 0.0
+        bs_f = float(blast_step_offset_mm)
+        if not math.isfinite(bs_f):
+            bs_f = 0.0
+        rain_copy = [
+            float(x) for x in (daily_rain_history_mm or [])
+            if isinstance(x, (int, float)) and math.isfinite(float(x)) and float(x) >= 0.0
+        ]
+        safe_3d: Optional[Tuple[float, float, float]] = None
+        if gnss_3d_disp_mm is not None and len(gnss_3d_disp_mm) == 3:
+            vec = (float(gnss_3d_disp_mm[0]), float(gnss_3d_disp_mm[1]), float(gnss_3d_disp_mm[2]))
+            if all(math.isfinite(v) for v in vec):
+                safe_3d = vec
+        safe_toe = float(toe_uplift_mm) if (toe_uplift_mm is not None and math.isfinite(float(toe_uplift_mm))) else None
+
         obs = (
-            float(epoch_s),
-            float(disp_mm),
-            float(rain_1h_mm),
+            ep_f,
+            d_f,
+            r1h_f,
             rain_copy,
-            float(blast_step_offset_mm),
-            gnss_3d_disp_mm,
-            toe_uplift_mm,
+            bs_f,
+            safe_3d,
+            safe_toe,
         )
 
         # Out-of-order 4G spooler reconnect replay: chronologically sort & deterministically recompute!

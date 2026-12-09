@@ -530,7 +530,7 @@ void xf_classify_wakeup_window_ex(const xf_judge_window_input_t *in,
     bool is_haul_truck_rumble = (out->pga_mg >= 10U && out->pga_mg < 250U) &&
                                 (out->dom_freq_hz >= 0.3f && out->dom_freq_hz <= 7.5f) &&
                                 (out->hf_energy_ratio < 0.30f) &&
-                                (out->tail_decay_ratio >= 0.45f) &&
+                                (out->tail_decay_ratio >= 0.36f) &&
                                 (out->excess_kurtosis < 3.5f) &&
                                 (fabsf(out->residual_crack_mm) < 0.25f) &&
                                 (fabsf(out->tail_crack_rate_mm_s) < 0.04f) &&

@@ -141,20 +141,22 @@ void gw_gnss_akf_update(gw_gnss_akf_t *ctx,
     }
 
     /* 2b. V2.0.1 Anti-Lockout Circuit Breaker:
-     *     Single or 2-frame multipath glitches are 100% hard-rejected (`consec_out_cnt < 3`).
-     *     If >= 3 consecutive epochs fall on the SAME side beyond k1 (e.g., GNSS cold-start
-     *     convergence, real brittle slip step, or post-outage datum shift), re-anchor cleanly
-     *     to the 3-frame median so IGG-III can NEVER permanently lock out real slope motion. */
+     *     Uncorroborated 1-, 2-, and 3-frame consecutive multipath bursts (30-55 mm) are 100% hard-rejected.
+     *     Once >= 4 consecutive epochs (or >= 2 when corroborated by crack sensor) fall on the SAME side
+     *     beyond k1 (e.g., GNSS cold-start convergence, real brittle slip step, or post-outage datum shift),
+     *     re-anchor cleanly to the median so IGG-III can NEVER permanently lock out real slope motion. */
+    uint8_t relock_thresh = corroborated_by_crack ? 2U : 4U;
     if (is_outlier) {
         int8_t osgn = (r_innov >= 0.0) ? 1 : -1;
         if (osgn == ctx->consec_out_sign) {
-            if (ctx->consec_out_cnt < 3U) {
+            if (ctx->consec_out_cnt < 4U) {
                 ctx->outlier_buf[ctx->consec_out_cnt] = raw_meas_mm;
                 ctx->consec_out_cnt++;
             } else {
                 ctx->outlier_buf[0] = ctx->outlier_buf[1];
                 ctx->outlier_buf[1] = ctx->outlier_buf[2];
-                ctx->outlier_buf[2] = raw_meas_mm;
+                ctx->outlier_buf[2] = ctx->outlier_buf[3];
+                ctx->outlier_buf[3] = raw_meas_mm;
             }
         } else {
             ctx->consec_out_sign = osgn;
@@ -162,9 +164,13 @@ void gw_gnss_akf_update(gw_gnss_akf_t *ctx,
             ctx->consec_out_cnt  = 1U;
         }
 
-        if (ctx->consec_out_cnt >= 3U) {
-            double med3 = gw_median3_d(ctx->outlier_buf[0], ctx->outlier_buf[1], ctx->outlier_buf[2]);
-            ctx->x_pos_mm        = med3;
+        if (ctx->consec_out_cnt >= relock_thresh) {
+            double anchor = (ctx->consec_out_cnt >= 3U)
+                                ? gw_median3_d(ctx->outlier_buf[ctx->consec_out_cnt - 3U],
+                                               ctx->outlier_buf[ctx->consec_out_cnt - 2U],
+                                               ctx->outlier_buf[ctx->consec_out_cnt - 1U])
+                                : 0.5 * (ctx->outlier_buf[0] + ctx->outlier_buf[1]);
+            ctx->x_pos_mm        = anchor;
             ctx->x_vel_mm_s      = 0.0;
             ctx->P00             = 2.0 * ctx->r_meas_var_mm2;
             ctx->P01             = 0.0;

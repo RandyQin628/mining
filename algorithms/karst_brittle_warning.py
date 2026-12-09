@@ -13,6 +13,7 @@ Designed for steep limestone/sandstone caprock slopes above underground coal sea
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
@@ -114,6 +115,25 @@ class KarstBrittleWarningEngine:
         is_confirmed_blast: bool = False,
         dom_freq_hz: Optional[float] = None,
     ) -> KarstWarningResult:
+        if not (math.isfinite(float(epoch_s)) and math.isfinite(float(crack_disp_mm))):
+            bg_now = max(self.cfg.min_bg_rate_per_win, self._median_bg())
+            return KarstWarningResult(
+                epoch_s=0.0,
+                crack_disp_mm=self.init_disp_mm or 0.0,
+                net_opening_mm=0.0,
+                crack_vel_mm_d=0.0,
+                ms_event_cnt=0,
+                bg_ms_rate=bg_now,
+                ms_surge_ratio=0.0,
+                alarm_level="NORMAL",
+                trigger_reason="Rejected non-finite observation (NaN/Inf guard)",
+            )
+        if not math.isfinite(float(crack_vel_mm_d)):
+            crack_vel_mm_d = 0.0
+        if dom_freq_hz is not None and not math.isfinite(float(dom_freq_hz)):
+            dom_freq_hz = None
+        ms_event_cnt = max(0, int(ms_event_cnt))
+
         if self.init_disp_mm is None:
             self.init_disp_mm = crack_disp_mm
 

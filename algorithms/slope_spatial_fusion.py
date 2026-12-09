@@ -15,6 +15,7 @@ Layer-3 Cloud Engine (V2.0): Directed Topological Spatial Voting, CSIRO TARP Con
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
@@ -130,6 +131,8 @@ class SlopeSpatialFusionEngine:
             lvl = str(obs.get("alarm_level", "NORMAL")).upper()
             ord_v = ALARM_ORDER.get(lvl, 0)
             vel = float(obs.get("velocity_mm_d", 0.0))
+            if not math.isfinite(vel):
+                vel = 0.0
             mtype = str(obs.get("monitor_type", "SOIL_CRACK")).upper()
             vel_backstop = 750.0 if mtype == "SOIL_GNSS" else 500.0
 

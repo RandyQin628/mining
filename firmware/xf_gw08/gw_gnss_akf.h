@@ -44,8 +44,8 @@ typedef struct {
     /* Gated innovation maneuver detector (4-step sliding sum + consecutive same-sign counter) */
     double   innov_hist[GW_INNOV_HIST_LEN];
 
-    /* V2.0.1 Anti-lockout re-anchor buffer (breaks IGG-III permanent lockout on real >=3-frame steps) */
-    double   outlier_buf[3];
+    /* V2.0.1 Anti-lockout re-anchor buffer (rejects 1-3 frame multipath bursts; re-locks at >=4 frames, or >=2 if crack-corroborated) */
+    double   outlier_buf[4];
 
     /* Reserved V2.5 Bounded Singer-OU Dual-Model IMM-KF interface fields */
     double   imm_mu_cv;
