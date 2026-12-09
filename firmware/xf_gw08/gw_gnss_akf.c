@@ -7,6 +7,23 @@
 #include <string.h>
 #include <math.h>
 
+static double gw_median3_d(double a, double b, double c) {
+    if (a > b) {
+        double t = a;
+        a = b;
+        b = t;
+    }
+    if (b > c) {
+        double t = b;
+        b = c;
+        c = t;
+    }
+    if (a > b) {
+        b = a;
+    }
+    return b;
+}
+
 void gw_gnss_akf_init(gw_gnss_akf_t *ctx,
                       uint8_t hampel_win_size,
                       double meas_std_mm,
@@ -69,26 +86,34 @@ void gw_gnss_akf_update(gw_gnss_akf_t *ctx,
         return;
     }
 
-    /* 1. Cadence-normalized continuous-time quiescent process noise:
+    /* 1. Cadence-normalized continuous-time quiescent process noise + long-gap velocity damping:
      *    - Active tiers (dt <= 60 s): exact continuous white-acceleration Q(dt)
-     *    - Quiescent tiers (dt > 60 s, up to 1800 s): scale q0 by (60/dt)^3 so per-step
-     *      quiescent variance remains sub-millimeter instead of inflating by 30^3 = 27,000x. */
+     *    - Quiescent tiers (dt > 60 s): scale q0 by (60/dt)^3 to prevent dt^3 variance explosion
+     *    - Long outage gaps (dt > 7200 s, e.g. multi-hour/multi-day comms drop): exponentially damp
+     *      stale pre-outage velocity so pred_pos never coasts unboundedly off into space. */
+    double eff_dt_s = dt_s;
+    if (dt_s > 7200.0) {
+        double damp = exp(-(dt_s - 7200.0) / 7200.0);
+        eff_dt_s    = 7200.0 + 7200.0 * (1.0 - damp);
+        ctx->x_vel_mm_s *= damp;
+    }
+
     double scale = 1.0;
-    if (dt_s > 60.0) {
-        double r60 = 60.0 / dt_s;
+    if (eff_dt_s > 60.0) {
+        double r60 = 60.0 / eff_dt_s;
         scale = r60 * r60 * r60;
     }
     double q0  = ctx->q_base_accel_var * scale;
-    double dt2 = dt_s * dt_s;
-    double dt3 = dt2 * dt_s;
+    double dt2 = eff_dt_s * eff_dt_s;
+    double dt3 = dt2 * eff_dt_s;
 
-    double p00_ref = ctx->P00 + dt_s * (ctx->P10 + ctx->P01) + dt2 * ctx->P11 + q0 * (dt3 / 3.0);
-    double p01_ref = ctx->P01 + dt_s * ctx->P11 + q0 * (dt2 / 2.0);
-    double p10_ref = ctx->P10 + dt_s * ctx->P11 + q0 * (dt2 / 2.0);
-    double p11_ref = ctx->P11 + q0 * dt_s;
+    double p00_ref = ctx->P00 + eff_dt_s * (ctx->P10 + ctx->P01) + dt2 * ctx->P11 + q0 * (dt3 / 3.0);
+    double p01_ref = ctx->P01 + eff_dt_s * ctx->P11 + q0 * (dt2 / 2.0);
+    double p10_ref = ctx->P10 + eff_dt_s * ctx->P11 + q0 * (dt2 / 2.0);
+    double p11_ref = ctx->P11 + q0 * eff_dt_s;
 
     /* 2. Tight pre-gated IGG-III three-segment equivalent weight */
-    double pred_pos_mm = ctx->x_pos_mm + ctx->x_vel_mm_s * dt_s;
+    double pred_pos_mm = ctx->x_pos_mm + ctx->x_vel_mm_s * eff_dt_s;
     double r_innov     = raw_meas_mm - pred_pos_mm;
     double meas_std    = sqrt(ctx->r_meas_var_mm2);
     double s_ref_std   = sqrt(p00_ref + ctx->r_meas_var_mm2);
@@ -101,6 +126,7 @@ void gw_gnss_akf_update(gw_gnss_akf_t *ctx,
 
     double w          = 1.0;
     bool   is_outlier = false;
+    bool   relocked   = false;
     if (u <= k0) {
         w = 1.0;
     } else if (u <= k1) {
@@ -112,7 +138,64 @@ void gw_gnss_akf_update(gw_gnss_akf_t *ctx,
     } else {
         w          = 1e-6;
         is_outlier = true;
-        ctx->total_outliers_rejected++;
+    }
+
+    /* 2b. V2.0.1 Anti-Lockout Circuit Breaker:
+     *     Single or 2-frame multipath glitches are 100% hard-rejected (`consec_out_cnt < 3`).
+     *     If >= 3 consecutive epochs fall on the SAME side beyond k1 (e.g., GNSS cold-start
+     *     convergence, real brittle slip step, or post-outage datum shift), re-anchor cleanly
+     *     to the 3-frame median so IGG-III can NEVER permanently lock out real slope motion. */
+    if (is_outlier) {
+        int8_t osgn = (r_innov >= 0.0) ? 1 : -1;
+        if (osgn == ctx->consec_out_sign) {
+            if (ctx->consec_out_cnt < 3U) {
+                ctx->outlier_buf[ctx->consec_out_cnt] = raw_meas_mm;
+                ctx->consec_out_cnt++;
+            } else {
+                ctx->outlier_buf[0] = ctx->outlier_buf[1];
+                ctx->outlier_buf[1] = ctx->outlier_buf[2];
+                ctx->outlier_buf[2] = raw_meas_mm;
+            }
+        } else {
+            ctx->consec_out_sign = osgn;
+            ctx->outlier_buf[0]  = raw_meas_mm;
+            ctx->consec_out_cnt  = 1U;
+        }
+
+        if (ctx->consec_out_cnt >= 3U) {
+            double med3 = gw_median3_d(ctx->outlier_buf[0], ctx->outlier_buf[1], ctx->outlier_buf[2]);
+            ctx->x_pos_mm        = med3;
+            ctx->x_vel_mm_s      = 0.0;
+            ctx->P00             = 2.0 * ctx->r_meas_var_mm2;
+            ctx->P01             = 0.0;
+            ctx->P10             = 0.0;
+            ctx->P11             = 1e-8;
+            ctx->consec_out_cnt  = 0U;
+            ctx->consec_out_sign = 0;
+            ctx->consec_med      = 0U;
+            ctx->innov_count     = 0U;
+            ctx->innov_idx       = 0U;
+            ctx->current_alpha_q = 1.0;
+            is_outlier           = false;
+            relocked             = true;
+        } else {
+            ctx->total_outliers_rejected++;
+        }
+    } else {
+        ctx->consec_out_cnt  = 0U;
+        ctx->consec_out_sign = 0;
+    }
+
+    if (relocked) {
+        if (out != NULL) {
+            out->raw_pos_mm    = raw_meas_mm;
+            out->hampel_pos_mm = ctx->x_pos_mm;
+            out->akf_pos_mm    = ctx->x_pos_mm;
+            out->akf_vel_mm_d  = 0.0;
+            out->alpha_q       = 1.0;
+            out->is_outlier    = false;
+        }
+        return;
     }
 
     /* 3. Gated innovation maneuver detector (outliers contribute 0.0) */
@@ -168,10 +251,10 @@ void gw_gnss_akf_update(gw_gnss_akf_t *ctx,
         ctx->P11      = p11_ref;
     } else {
         double q     = alpha_q * q0;
-        double p00_m = ctx->P00 + dt_s * (ctx->P10 + ctx->P01) + dt2 * ctx->P11 + q * (dt3 / 3.0);
-        double p01_m = ctx->P01 + dt_s * ctx->P11 + q * (dt2 / 2.0);
-        double p10_m = ctx->P10 + dt_s * ctx->P11 + q * (dt2 / 2.0);
-        double p11_m = ctx->P11 + q * dt_s;
+        double p00_m = ctx->P00 + eff_dt_s * (ctx->P10 + ctx->P01) + dt2 * ctx->P11 + q * (dt3 / 3.0);
+        double p01_m = ctx->P01 + eff_dt_s * ctx->P11 + q * (dt2 / 2.0);
+        double p10_m = ctx->P10 + eff_dt_s * ctx->P11 + q * (dt2 / 2.0);
+        double p11_m = ctx->P11 + q * eff_dt_s;
 
         double r_eq = ctx->r_meas_var_mm2 / ((w > 1e-6) ? w : 1e-6);
         double S    = p00_m + r_eq;

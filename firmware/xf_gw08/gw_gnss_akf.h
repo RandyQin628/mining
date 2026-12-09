@@ -44,6 +44,9 @@ typedef struct {
     /* Gated innovation maneuver detector (4-step sliding sum + consecutive same-sign counter) */
     double   innov_hist[GW_INNOV_HIST_LEN];
 
+    /* V2.0.1 Anti-lockout re-anchor buffer (breaks IGG-III permanent lockout on real >=3-frame steps) */
+    double   outlier_buf[3];
+
     /* Reserved V2.5 Bounded Singer-OU Dual-Model IMM-KF interface fields */
     double   imm_mu_cv;
     double   imm_mu_singer;
@@ -57,6 +60,8 @@ typedef struct {
     uint8_t  innov_count;
     int8_t   consec_sign;                   /* +1 / -1 sign of consecutive medium innovations */
     uint8_t  consec_med;                    /* Count of consecutive same-sign medium innovations */
+    int8_t   consec_out_sign;               /* +1 / -1 sign of consecutive hard-rejected innovations */
+    uint8_t  consec_out_cnt;                /* Consecutive same-sign hard rejections (re-locks at >=3) */
     bool     kf_initialized;
 } gw_gnss_akf_t;
 

@@ -92,10 +92,14 @@ void gw_thermal_rls_step(gw_thermal_rls_t *ctx,
     float err = ds - pred;
 
     bool converged = ((epoch_s - ctx->first_epoch_s) >= 172800UL) && (ctx->update_count >= 48UL);
+    float inst_rate_mm_d = (dt_days > 1e-4) ? (fabsf(ds) / (float)dt_days) : 0.0f;
+    /* V2.0.1: Always reject unphysical single-step jumps (|ds| > 3.0 mm, e.g. cold-start or
+     * AKF re-lock steps) even during the first 48h warm-up so theta[1..4] can NEVER be poisoned. */
     bool freeze    = freeze_hint ||
                      (dt_days > 0.25) ||
+                     (fabsf(ds) > 3.0f) ||
                      (converged && (fabsf(err) > ctx->innov_gate_mm ||
-                                    fabsf(ctx->theta[0]) > ctx->max_drift_mm_d));
+                                    inst_rate_mm_d > ctx->max_drift_mm_d));
 
     if (!freeze) {
         float Pphi[GW_RLS_DIM];
@@ -126,6 +130,19 @@ void gw_thermal_rls_step(gw_thermal_rls_t *ctx,
 
             for (uint8_t i = 0U; i < GW_RLS_DIM; ++i) {
                 ctx->theta[i] += K[i] * err;
+            }
+            /* Physical amplitude guards: diurnal/semidiurnal thermal harmonics <= +-4.0 mm */
+            if (ctx->theta[0] > 25.0f) {
+                ctx->theta[0] = 25.0f;
+            } else if (ctx->theta[0] < -25.0f) {
+                ctx->theta[0] = -25.0f;
+            }
+            for (uint8_t i = 1U; i < GW_RLS_DIM; ++i) {
+                if (ctx->theta[i] > 4.0f) {
+                    ctx->theta[i] = 4.0f;
+                } else if (ctx->theta[i] < -4.0f) {
+                    ctx->theta[i] = -4.0f;
+                }
             }
 
             float inv_lam = 1.0f / ctx->lambda_ff;

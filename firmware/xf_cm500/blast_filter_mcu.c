@@ -501,12 +501,22 @@ void xf_classify_wakeup_window_ex(const xf_judge_window_input_t *in,
         return;
     }
 
-    /* 4. Priority #2: High-Frequency Transient Blast vs Blast-Induced Slip */
+    /* 4. Priority #2: High-Frequency OR Fast-Decay Attenuated Blast vs Blast-Induced Slip */
     bool is_high_freq_transient = (out->pga_mg >= 15U) &&
                                   (out->hf_energy_ratio >= 0.50f || out->dom_freq_hz >= 12.0f) &&
                                   (out->tail_decay_ratio <= 0.35f);
 
-    if (is_high_freq_transient) {
+    /* V2.0.1 (Erzberg real-mine validation): multi-hole delayed blasts attenuated over 180-550 m
+     * of rock mass can shift down to 5.0-12.0 Hz (HF ratio 0.08-0.49), yet still exhibit ultra-fast
+     * impulse decay (tail_decay <= 0.15) with near-zero elastic residual crack & zero tilt change. */
+    bool is_attenuated_blast_pulse = (out->pga_mg >= 15U) &&
+                                     (out->dom_freq_hz >= 5.0f) &&
+                                     (out->tail_decay_ratio <= 0.15f) &&
+                                     (fabsf(out->residual_crack_mm) < 0.30f) &&
+                                     (fabsf(out->tail_crack_rate_mm_s) < 0.05f) &&
+                                     (tilt_delta_deg < 0.15f);
+
+    if (is_high_freq_transient || is_attenuated_blast_pulse) {
         if (fabsf(out->residual_crack_mm) >= 2.0f || out->tail_crack_rate_mm_s >= 0.15f || tilt_delta_deg >= 0.30f) {
             out->event_class = EVT_BLAST_INDUCED_SLIP;
         } else {

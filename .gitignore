@@ -23,6 +23,7 @@ firmware/tests/build/
 
 # Runtime SQLite WAL databases & temporary logs
 gateway-59/data/
+incoming/public-datasets/
 *.db
 *.db-wal
 *.db-shm
