@@ -98,7 +98,34 @@ def run_e2e_suite() -> None:
             ).json()
             assert up_dup["cmd"] == "cloud_ack" and up_dup["msg_id"] == 880001
             assert up_dup["inserted_new"] is False, "Duplicate msg_id must be idempotently deduplicated!"
-            print("[PASS] 2 & 3. SPA Routes + WebSocket Live Push + Cloud App-Layer ACK Idempotency")
+
+            # Verify native C99 `gw_format_ka59_json()` hardware schema maps seamlessly to L1LF02 & returns cloud_ack
+            hw_pkt = client.post(
+                "/api/uplink",
+                json={
+                    "msg_id": 880099,
+                    "ack_req": True,
+                    "proto_ver": "1.1",
+                    "mine_code": "91520200DEMO59XXXX",
+                    "slope_code": "91520200DEMO59XXXX0201",
+                    "point_code": "91520200DEMO59XXXX0201LF102",
+                    "monitor_type": "LF",
+                    "crack_width": 6.45,
+                    "crack_velocity": 3.2,
+                    "pga_mg": 18,
+                    "natural_freq_hz": 4.2,
+                    "decay_ratio_pct": 82,
+                    "ms_event_cnt": 4,
+                    "alarm_level": "BLUE",
+                    "wire_break": False,
+                    "battery_v": 13.1,
+                    "collect_epoch": 1719200120,
+                    "upload_epoch": 1719200125,
+                },
+            ).json()
+            assert hw_pkt["cmd"] == "cloud_ack" and hw_pkt["msg_id"] == 880099
+            assert hw_pkt["point_id"] == "L1LF02" and hw_pkt["inserted_new"] is True
+            print("[PASS] 2 & 3. SPA Routes + WebSocket Live Push + Cloud App-Layer ACK & C99 HW JSON Bridge")
 
             # 4. Run All 4 Scenarios Through Native C99 DLL + Python Cloud Engines
             ov_before = client.get("/api/overview?role=mine").json()

@@ -574,19 +574,34 @@ class MineShieldCoreOrchestrator:
 
     def ingest_gateway_uplink(self, payload: Dict[str, object]) -> Dict[str, object]:
         """
-        Unified cloud ingestion entrypoint for BOTH real MQTT/HTTP hardware packets AND C99 sandbox frames.
-        Enforces `msg_id` idempotency and immediately returns `cloud_ack`.
+        Unified cloud ingestion entrypoint for BOTH real MQTT/HTTP hardware packets (`gw_format_ka59_json`)
+        AND C99 sandbox frames. Enforces `msg_id` idempotency and immediately returns `cloud_ack`.
         """
         msg_id = int(payload.get("msg_id") or self._next_msg_id())
-        point_id = str(payload.get("point_id", "L1LF04"))
+
+        # Resolve point_id cleanly from explicit `point_id`, numeric `node_id`, or C99 `point_code` suffix (...LF104)
+        node_to_point = {int(v["node_id"]): k for k, v in STATION_CATALOG.items()}
+        raw_pid = payload.get("point_id")
+        if raw_pid and str(raw_pid) in STATION_CATALOG:
+            point_id = str(raw_pid)
+        else:
+            point_id = "L1LF04"
+            if payload.get("node_id") is not None:
+                point_id = node_to_point.get(int(payload["node_id"]), point_id)
+            elif payload.get("point_code"):
+                pcode = str(payload["point_code"])
+                digits = "".join(ch for ch in pcode[-4:] if ch.isdigit())
+                if digits:
+                    point_id = node_to_point.get(int(digits), point_id)
         meta = STATION_CATALOG.get(point_id, STATION_CATALOG["L1LF04"])
 
         now_ep = time.time()
         collect_epoch = float(payload.get("collect_epoch", now_ep))
         upload_epoch = max(collect_epoch, float(payload.get("upload_epoch", now_ep)))
 
-        raw_disp_mm = float(payload.get("raw_disp_mm", 0.0))
-        akf_disp_mm = float(payload.get("akf_disp_mm", raw_disp_mm))
+        # Bridge C99 `gw_format_ka59_json()` field names seamlessly (`crack_width`, `crack_velocity`, `natural_freq_hz`)
+        raw_disp_mm = float(payload.get("raw_disp_mm", payload.get("crack_width", 0.0)))
+        akf_disp_mm = float(payload.get("akf_disp_mm", payload.get("filtered_disp_mm", raw_disp_mm)))
         blast_step_mm = float(payload.get("blast_step_mm", 0.0))
         rain_1h_mm = float(payload.get("rain_1h_mm", self.current_rain_1h_mm))
         pga_mg = int(payload.get("pga_mg", 8))
@@ -595,8 +610,9 @@ class MineShieldCoreOrchestrator:
         outlier_rejected = int(bool(payload.get("outlier_rejected", False)))
         wire_break = int(bool(payload.get("wire_break", False)))
         is_confirmed_blast = bool(payload.get("is_confirmed_blast", False))
-        maintenance_wire_cut = bool(payload.get("maintenance_wire_cut", False))
-        collapse_wire_snap = bool(payload.get("collapse_wire_snap", False))
+        hw_alarm = str(payload.get("alarm_level", "")).upper()
+        maintenance_wire_cut = bool(payload.get("maintenance_wire_cut", wire_break == 1 and hw_alarm not in ("RED", "ORANGE")))
+        collapse_wire_snap = bool(payload.get("collapse_wire_snap", wire_break == 1 and hw_alarm == "RED"))
         tx_attempt = int(payload.get("tx_attempt", 1))
         battery_v = float(payload.get("battery_v", 13.3))
         rssi_dbm = int(payload.get("rssi_dbm", -76))
@@ -620,8 +636,8 @@ class MineShieldCoreOrchestrator:
             trigger_reason = f"0.2mm雨量计实测小时雨强 {rain_1h_mm:.1f} mm/h, 前期有效雨量 Re={r_e:.1f} mm"
         elif mtype == "KARST_BRITTLE":
             k_eng = self.karst_engines[point_id]
-            est_vel = float(payload.get("velocity_hint_mm_d", 0.5))
-            raw_f0 = payload.get("dom_freq_hz")
+            est_vel = float(payload.get("velocity_hint_mm_d", payload.get("crack_velocity", 0.5)))
+            raw_f0 = payload.get("dom_freq_hz", payload.get("natural_freq_hz"))
             dom_freq_hz = float(raw_f0) if raw_f0 is not None else None
             k_res = k_eng.step(
                 epoch_s=collect_epoch,
@@ -704,7 +720,10 @@ class MineShieldCoreOrchestrator:
             elif collapse_wire_snap:
                 alarm_level = "RED"
                 sampling_tier_s = 10
-                velocity_mm_d = max(velocity_mm_d, float(payload.get("velocity_hint_mm_d", 310.0)))
+                velocity_mm_d = max(
+                    velocity_mm_d,
+                    float(payload.get("velocity_hint_mm_d", payload.get("crack_velocity", 310.0))),
+                )
                 tangent_deg = max(tangent_deg, 88.9)
                 trigger_reason = (
                     "临滑加速蠕变拉断量程钢丝绳（基岩主机倾角0.00°），网关已毫秒级本地触发120dB声光撤离号角！"
@@ -828,6 +847,7 @@ class MineShieldCoreOrchestrator:
         ack_resp = {
             "cmd": "cloud_ack",
             "msg_id": ack_id,
+            "point_id": point_id,
             "status": "ok",
             "server_epoch": int(now_ep),
             "inserted_new": inserted,

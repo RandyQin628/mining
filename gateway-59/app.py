@@ -187,7 +187,7 @@ class OptionalMqttBridge:
                     self.tx_cloud_acks += 1
                     if self._loop is not None:
                         asyncio.run_coroutine_threadsafe(
-                            self.ws_hub.broadcast({"type": "hardware_mqtt_tick", "point_id": data.get("point_id")}),
+                            self.ws_hub.broadcast({"type": "hardware_mqtt_tick", "point_id": ack.get("point_id", data.get("point_id"))}),
                             self._loop,
                         )
                 except Exception as exc:
@@ -372,10 +372,11 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
     @app.post("/api/uplink")
     async def api_uplink(payload: Dict[str, object]) -> Dict[str, object]:
         ack = core.ingest_gateway_uplink(payload)
-        await ws_hub.broadcast({"type": "telemetry_tick", "point_id": payload.get("point_id")})
+        await ws_hub.broadcast({"type": "telemetry_tick", "point_id": ack.get("point_id", payload.get("point_id"))})
         return {
             "cmd": "cloud_ack",
             "msg_id": ack["msg_id"],
+            "point_id": ack.get("point_id"),
             "status": "ok",
             "server_epoch": ack["server_epoch"],
             "inserted_new": ack["inserted_new"],
